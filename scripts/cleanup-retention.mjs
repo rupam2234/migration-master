@@ -74,7 +74,9 @@ async function main() {
     totalJobs += deleted;
   } while (deleted === JOB_BATCH_SIZE);
 
-  console.log(`Cleanup complete: ${totalSnapshots} snapshots, ${totalJobs} jobs.`);
+  console.log(
+    `Cleanup complete: ${totalSnapshots} snapshots, ${totalJobs} jobs.`,
+  );
 }
 
 main().catch((error) => {

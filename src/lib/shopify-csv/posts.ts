@@ -8,7 +8,11 @@ import {
   toTagList,
   decodeEntities,
 } from "./csv-utils";
-import { collectMetafieldHeaders, metafieldColumns, seoColumns } from "./metafields";
+import {
+  collectMetafieldHeaders,
+  metafieldColumns,
+  seoColumns,
+} from "./metafields";
 
 /**
  * WordPress posts → Shopify blog posts CSV.
@@ -54,9 +58,16 @@ export function blogPostsCsv(items: Array<Record<string, unknown>>): string {
       pick(item, "tags") ?? pick(item, "categories") ?? [],
     );
     const published = isPublished(item, "status");
-    const publishedAt = String(pick(item, "date", "date_gmt", "published_at") ?? "");
-    const summary = stripHtml(readRendered(item, "excerpt") || body).slice(0, 300);
-    const featured = String(pick(item, "featured_image", "featured_media_url") ?? "");
+    const publishedAt = String(
+      pick(item, "date", "date_gmt", "published_at") ?? "",
+    );
+    const summary = stripHtml(readRendered(item, "excerpt") || body).slice(
+      0,
+      300,
+    );
+    const featured = String(
+      pick(item, "featured_image", "featured_media_url") ?? "",
+    );
 
     const row: unknown[] = [
       String(pick(item, "blog", "blog_name") ?? "News"),
@@ -127,7 +138,10 @@ export function categoriesCsv(items: Array<Record<string, unknown>>): string {
       String(pick(item, "description", "content") ?? ""),
       published ? "TRUE" : "FALSE",
       "",
-      String(pick(item, "featured_image", "image") ?? "").replace(/\/adapt\/.*$/, ""),
+      String(pick(item, "featured_image", "image") ?? "").replace(
+        /\/adapt\/.*$/,
+        "",
+      ),
       "",
       "",
     ];

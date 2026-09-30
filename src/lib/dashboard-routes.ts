@@ -33,7 +33,9 @@ export function buildDashboardProjectPath(
 
     if (pathname.startsWith(currentPrefix)) {
       const suffix = pathname.slice(currentPrefix.length);
-      return suffix ? `/dashboard/${encodeURIComponent(project)}${suffix}` : basePath;
+      return suffix
+        ? `/dashboard/${encodeURIComponent(project)}${suffix}`
+        : basePath;
     }
   }
 

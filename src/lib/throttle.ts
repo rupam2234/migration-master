@@ -12,11 +12,11 @@
  */
 
 export const sleep = (ms: number) =>
-    new Promise<void>((resolve) => setTimeout(resolve, ms));
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface RequestGate {
-    /** Runs `task` after every previously queued task, at least `minIntervalMs` after it. */
-    run<T>(task: () => Promise<T>): Promise<T>;
+  /** Runs `task` after every previously queued task, at least `minIntervalMs` after it. */
+  run<T>(task: () => Promise<T>): Promise<T>;
 }
 
 /**
@@ -25,53 +25,53 @@ export interface RequestGate {
  * promise chain stays cheaper and more predictable than a worker pool.
  */
 export function createRequestGate(minIntervalMs: number): RequestGate {
-    let tail: Promise<unknown> = Promise.resolve();
-    let lastStartedAt = 0;
+  let tail: Promise<unknown> = Promise.resolve();
+  let lastStartedAt = 0;
 
-    return {
-        run<T>(task: () => Promise<T>): Promise<T> {
-            const result = tail.then(async () => {
-                const wait = minIntervalMs - (Date.now() - lastStartedAt);
-                if (wait > 0) await sleep(wait);
+  return {
+    run<T>(task: () => Promise<T>): Promise<T> {
+      const result = tail.then(async () => {
+        const wait = minIntervalMs - (Date.now() - lastStartedAt);
+        if (wait > 0) await sleep(wait);
 
-                lastStartedAt = Date.now();
-                return task();
-            });
+        lastStartedAt = Date.now();
+        return task();
+      });
 
-            // Keep the chain alive even when a task rejects: the next caller
-            // still waits its turn instead of racing the failure.
-            tail = result.then(
-                () => undefined,
-                () => undefined,
-            );
+      // Keep the chain alive even when a task rejects: the next caller
+      // still waits its turn instead of racing the failure.
+      tail = result.then(
+        () => undefined,
+        () => undefined,
+      );
 
-            return result;
-        },
-    };
+      return result;
+    },
+  };
 }
 
 export interface PaceOptions {
-    gate: RequestGate;
-    /** Total attempts, including the first. Default 3. */
-    attempts?: number;
-    /** Backoff base; doubles per attempt. Default 400ms. */
-    baseDelayMs?: number;
-    /** Upper bound for any single wait (backoff or Retry-After). Default 5s. */
-    maxDelayMs?: number;
+  gate: RequestGate;
+  /** Total attempts, including the first. Default 3. */
+  attempts?: number;
+  /** Backoff base; doubles per attempt. Default 400ms. */
+  baseDelayMs?: number;
+  /** Upper bound for any single wait (backoff or Retry-After). Default 5s. */
+  maxDelayMs?: number;
 }
 
 /** `Retry-After` is either seconds or an HTTP date — accept both. */
 function retryAfterMs(response: Response): number | null {
-    const header = response.headers.get("retry-after");
-    if (!header) return null;
+  const header = response.headers.get("retry-after");
+  if (!header) return null;
 
-    const seconds = Number(header);
-    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
 
-    const parsed = Date.parse(header);
-    if (Number.isFinite(parsed)) return Math.max(0, parsed - Date.now());
+  const parsed = Date.parse(header);
+  if (Number.isFinite(parsed)) return Math.max(0, parsed - Date.now());
 
-    return null;
+  return null;
 }
 
 /**
@@ -80,37 +80,37 @@ function retryAfterMs(response: Response): number | null {
  * every attempt fails so the caller can record an explicit "unavailable" state.
  */
 export async function pacedFetch(
-    url: string,
-    init: RequestInit,
-    { gate, attempts = 3, baseDelayMs = 400, maxDelayMs = 5000 }: PaceOptions,
+  url: string,
+  init: RequestInit,
+  { gate, attempts = 3, baseDelayMs = 400, maxDelayMs = 5000 }: PaceOptions,
 ): Promise<Response> {
-    let lastError: unknown = null;
+  let lastError: unknown = null;
 
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-        const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
 
-        try {
-            const response = await gate.run(() => fetch(url, init));
+    try {
+      const response = await gate.run(() => fetch(url, init));
 
-            if (response.status !== 429 && response.status < 500) return response;
+      if (response.status !== 429 && response.status < 500) return response;
 
-            lastError = new Error(
-                `Upstream responded ${response.status} ${response.statusText}`,
-            );
+      lastError = new Error(
+        `Upstream responded ${response.status} ${response.statusText}`,
+      );
 
-            if (attempt === attempts) break;
+      if (attempt === attempts) break;
 
-            // Drain the body so the socket is released before we back off.
-            await response.arrayBuffer().catch(() => undefined);
-            await sleep(Math.min(maxDelayMs, retryAfterMs(response) ?? backoff));
-        } catch (error) {
-            lastError = error;
-            if (attempt === attempts) break;
-            await sleep(backoff);
-        }
+      // Drain the body so the socket is released before we back off.
+      await response.arrayBuffer().catch(() => undefined);
+      await sleep(Math.min(maxDelayMs, retryAfterMs(response) ?? backoff));
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts) break;
+      await sleep(backoff);
     }
+  }
 
-    throw lastError instanceof Error
-        ? lastError
-        : new Error(`Request to ${url} failed`);
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(`Request to ${url} failed`);
 }

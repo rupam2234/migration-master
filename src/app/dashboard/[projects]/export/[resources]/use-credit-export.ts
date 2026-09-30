@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { IDLE_PIPELINE, recordId, type ExportDirection, type PipelineState, type SnapshotMeta } from "./export-config";
+import {
+  IDLE_PIPELINE,
+  recordId,
+  type ExportDirection,
+  type PipelineState,
+  type SnapshotMeta,
+} from "./export-config";
 
 export type UseCreditExportArgs = {
   activeProject: string | null;
@@ -41,8 +47,7 @@ export function useCreditExport({
           .filter(Boolean);
 
   const running =
-    pipeline.phase === "processing" || 
-    pipeline.phase === "downloading";
+    pipeline.phase === "processing" || pipeline.phase === "downloading";
 
   const run = async (paymentTransactionId?: string) => {
     if (!activeProject || !resourceKey) return;
@@ -83,21 +88,22 @@ export function useCreditExport({
       if (!createRes.ok) {
         const err = await createRes.json().catch(() => null);
         const errorMessage =
-          err?.message ?? "We couldn’t start your export. Please try again in a moment.";
-        
+          err?.message ??
+          "We couldn’t start your export. Please try again in a moment.";
+
         // Check if it's an insufficient credits error
         if (errorMessage.includes("Insufficient credits")) {
           setShowPurchaseModal(true);
           // Don't throw the error, just show the modal
           return;
         }
-        
+
         throw new Error(errorMessage);
       }
 
       const created = await createRes.json();
       const jobId = created.id as string;
-      
+
       setPipeline((prev) => ({
         ...prev,
         totalBatches: created.totalBatches || prev.totalBatches,
@@ -105,14 +111,17 @@ export function useCreditExport({
 
       // Process the job
       setPipeline((prev) => ({ ...prev, phase: "processing", processed: 0 }));
-      
+
       for (;;) {
         const res = await fetch(`/api/export-jobs/${jobId}/process`, {
           method: "POST",
         });
         if (!res.ok && res.status !== 202) {
           const err = await res.json().catch(() => null);
-          throw new Error(err?.message ?? "We couldn’t prepare your export. Please try again.");
+          throw new Error(
+            err?.message ??
+              "We couldn’t prepare your export. Please try again.",
+          );
         }
 
         const state = await res.json().catch(() => null);
@@ -125,13 +134,13 @@ export function useCreditExport({
           await new Promise((resolve) => setTimeout(resolve, 1500));
           continue;
         }
-        
+
         setPipeline((prev) => ({
           ...prev,
           processed: state.processed ?? prev.processed,
           totalBatches: state.total ?? prev.totalBatches,
         }));
-        
+
         if (state.done) {
           break;
         }
@@ -139,18 +148,18 @@ export function useCreditExport({
 
       // Download the results
       setPipeline((prev) => ({ ...prev, phase: "downloading" }));
-      
+
       // Download the export file
       const downloadRes = await fetch(`/api/export-jobs/${jobId}/download`);
       if (!downloadRes.ok) {
         throw new Error("Failed to download export file");
       }
-      
+
       const blob = await downloadRes.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = 
+      a.download =
         direction === "shopify_to_wp"
           ? `${resourceKey}-wordpress-import.zip`
           : `${resourceKey}-shopify-import.zip`;

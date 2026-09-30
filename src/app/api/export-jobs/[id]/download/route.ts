@@ -4,14 +4,14 @@ import { getPipelineJob } from "@/lib/export-pipeline";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: { id: string } },
 ) {
   const { user, error } = await requireUser();
   if (error) return error;
 
   try {
     const job = await getPipelineJob(params.id, user.id);
-    
+
     if (!job) {
       return NextResponse.json(
         { message: "We couldn’t find that export." },
@@ -21,7 +21,10 @@ export async function GET(
 
     if (job.status !== "READY") {
       return NextResponse.json(
-        { message: "Your export files will be available as soon as the migration is complete." },
+        {
+          message:
+            "Your export files will be available as soon as the migration is complete.",
+        },
         { status: 400 },
       );
     }
@@ -33,12 +36,15 @@ export async function GET(
        FROM export_job_parts
        WHERE job_id = $1
        ORDER BY part_number`,
-      [params.id]
+      [params.id],
     );
 
     if (parts.length === 0) {
       return NextResponse.json(
-        { message: "Your export files are still being prepared. Please try again shortly." },
+        {
+          message:
+            "Your export files are still being prepared. Please try again shortly.",
+        },
         { status: 404 },
       );
     }
@@ -51,19 +57,21 @@ export async function GET(
     }
 
     const zipBlob = await zip.generateAsync({ type: "blob" });
-    
+
     return new NextResponse(zipBlob, {
       headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="export-${params.id}.zip"`,
       },
     });
-
   } catch (error: any) {
     console.error("Failed to download export:", error);
     return NextResponse.json(
-      { message: "We couldn’t prepare your export files. Please try again shortly." },
-      { status: 500 }
+      {
+        message:
+          "We couldn’t prepare your export files. Please try again shortly.",
+      },
+      { status: 500 },
     );
   }
 }

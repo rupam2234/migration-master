@@ -64,7 +64,9 @@ const TrustpilotBar = ({ initial }: TrustpilotBarProps) => {
   const [live, setLive] = useState<{
     rating: number;
     count: number;
-  } | null>(isUsable(initial) ? { rating: initial.rating, count: initial.count } : null);
+  } | null>(
+    isUsable(initial) ? { rating: initial.rating, count: initial.count } : null,
+  );
 
   useEffect(() => {
     // Server already answered (valid data OR a definite 0/0 "unavailable")

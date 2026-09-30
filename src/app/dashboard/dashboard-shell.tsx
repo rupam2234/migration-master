@@ -32,7 +32,8 @@ export function DashboardShell({
   projects,
 }: DashboardShellProps) {
   const [drawerClosed, setDrawerClosed] = useState<boolean>(true);
-  const { setAllProjects, activeProject, setActiveProject } = useProjectContext();
+  const { setAllProjects, activeProject, setActiveProject } =
+    useProjectContext();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showCreditPurchase, setShowCreditPurchase] = useState(false);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
@@ -121,10 +122,9 @@ export function DashboardShell({
 
   useEffect(() => {
     let cancelled = false;
-    refreshCreditBalance()
-      .catch(() => {
-        if (!cancelled) setCreditBalance(null);
-      });
+    refreshCreditBalance().catch(() => {
+      if (!cancelled) setCreditBalance(null);
+    });
     return () => {
       cancelled = true;
     };
@@ -213,9 +213,12 @@ export function DashboardShell({
 
           {/* Right side: add button, profile icon, user name */}
           <div className="flex items-center gap-3 sm:gap-4">
-             <div className="hidden sm:block">
-               <CreditWallet balance={creditBalance} onPurchase={() => setShowCreditPurchase(true)} />
-             </div>
+            <div className="hidden sm:block">
+              <CreditWallet
+                balance={creditBalance}
+                onPurchase={() => setShowCreditPurchase(true)}
+              />
+            </div>
             {/* Profile icon with dropdown */}
             <div
               className="relative"
@@ -235,7 +238,9 @@ export function DashboardShell({
                         <Coins className="h-3.5 w-3.5" /> Credits available
                       </span>
                       <span className="font-semibold tabular-nums text-primary/90">
-                        {creditBalance === null ? "Loading…" : creditBalance.toLocaleString()}
+                        {creditBalance === null
+                          ? "Loading…"
+                          : creditBalance.toLocaleString()}
                       </span>
                     </div>
                     <div className="mt-2 grid grid-cols-2 gap-1.5">

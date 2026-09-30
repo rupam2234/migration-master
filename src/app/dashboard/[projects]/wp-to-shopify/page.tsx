@@ -31,7 +31,10 @@ import { AssetCard } from "@/components/asset-card";
 import { EstimateStrip } from "@/components/estimate-strip";
 import { GlobalLoader } from "@/components";
 import { useEstimates } from "@/hooks/use-estimates";
-import { isBulkImageResource, type ResourceEstimate } from "@/lib/estimate-utils";
+import {
+  isBulkImageResource,
+  type ResourceEstimate,
+} from "@/lib/estimate-utils";
 
 const WORDPRESS_RESOURCE_CONFIG: Record<WordPressResource, WordPressService> = {
   posts: {
@@ -100,10 +103,7 @@ const WORDPRESS_RESOURCE_CONFIG: Record<WordPressResource, WordPressService> = {
 };
 
 type ConnectionStatusTag =
-  | "Checking..."
-  | "Connected"
-  | "Pending"
-  | "Not Connected";
+  "Checking..." | "Connected" | "Pending" | "Not Connected";
 
 const CONNECTION_STATUS_STYLES: Record<ConnectionStatusTag, string> = {
   "Checking...": "text-primary/60",
@@ -405,7 +405,7 @@ export default function WpToShopifyDashboard() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!wpChecking) checkWordPressConnection();
+                  if (!wpChecking) checkWordPressConnection(true);
                 }}
                 disabled={wpChecking}
                 title="Re-check WordPress connection"
@@ -442,7 +442,7 @@ export default function WpToShopifyDashboard() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!shopifyChecking) checkShopifyConnection();
+                    if (!shopifyChecking) checkShopifyConnection(true);
                   }}
                   disabled={shopifyChecking}
                   title="Re-check Shopify connection"

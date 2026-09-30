@@ -37,7 +37,9 @@ const MAX_VISIBLE_META = 25;
  * - WooCommerce v3: `meta_data: [{ key, value }]`
  * - WP REST / MMC connector: `meta: { key: value }` (object) or array pairs
  */
-function readMetaEntries(record: Record<string, unknown>): Array<[string, unknown]> {
+function readMetaEntries(
+  record: Record<string, unknown>,
+): Array<[string, unknown]> {
   const entries: Array<[string, unknown]> = [];
 
   const wooMeta = record.meta_data;
@@ -100,7 +102,10 @@ export function metafieldColumns(record: Record<string, unknown>): Array<{
     if (rawKey.startsWith("_")) {
       const mapped = INTERNAL_KEY_MAP[rawKey];
       if (mapped) {
-        out.set(`Metafield: ${mapped.namespace}.${mapped.key} [${TEXT_FIELD}]`, rendered);
+        out.set(
+          `Metafield: ${mapped.namespace}.${mapped.key} [${TEXT_FIELD}]`,
+          rendered,
+        );
       }
       continue;
     }
@@ -117,7 +122,9 @@ export function metafieldColumns(record: Record<string, unknown>): Array<{
 }
 
 /** Union of metafield columns across a batch, in first-seen order. */
-export function collectMetafieldHeaders(items: Array<Record<string, unknown>>): string[] {
+export function collectMetafieldHeaders(
+  items: Array<Record<string, unknown>>,
+): string[] {
   const columns: string[] = [];
 
   for (const item of items) {
@@ -143,7 +150,8 @@ export function seoColumns(record: Record<string, unknown>): Array<{
   );
 
   const yoastJson =
-    typeof record.yoast_head_json === "object" && record.yoast_head_json !== null
+    typeof record.yoast_head_json === "object" &&
+    record.yoast_head_json !== null
       ? (record.yoast_head_json as Record<string, unknown>)
       : null;
 
@@ -165,7 +173,8 @@ export function seoColumns(record: Record<string, unknown>): Array<{
 
   const columns: Array<{ column: string; value: string }> = [];
   if (title) columns.push({ column: "SEO Title", value: title });
-  if (description) columns.push({ column: "SEO Description", value: description });
+  if (description)
+    columns.push({ column: "SEO Description", value: description });
 
   return columns;
 }

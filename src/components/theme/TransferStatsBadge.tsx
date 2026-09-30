@@ -41,9 +41,7 @@ export default function TransferStatsBadge({
   initial,
 }: TransferStatsBadgeProps) {
   const [stats, setStats] = useState<SiteStats | null>(initial ?? null);
-  const [status, setStatus] = useState<Status>(
-    initial ? "ready" : "loading",
-  );
+  const [status, setStatus] = useState<Status>(initial ? "ready" : "loading");
 
   useEffect(() => {
     // Server already delivered stats — no need for a client round-trip.

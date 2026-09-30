@@ -12,35 +12,34 @@ export async function POST(req: NextRequest) {
     if (!shopDomain) {
       return NextResponse.json(
         { message: "shopDomain is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     // Verify ownership
     const connectionCheck = await pool.query(
       `SELECT id FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
-      [shopDomain, user.id]
+      [shopDomain, user.id],
     );
 
     if (!connectionCheck || connectionCheck.length === 0) {
       return NextResponse.json(
         { message: "Project connection not found or unauthorized" },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
     // Delete project data safely. Pipeline batches and parts cascade.
     await pool.query(
       `DELETE FROM export_pipeline_jobs WHERE project = $1 AND user_id = $2`,
-      [shopDomain, user.id]
+      [shopDomain, user.id],
     );
-    await pool.query(
-      `DELETE FROM shopify."Session" WHERE shop = $1`,
-      [shopDomain]
-    );
+    await pool.query(`DELETE FROM shopify."Session" WHERE shop = $1`, [
+      shopDomain,
+    ]);
     await pool.query(
       `DELETE FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
-      [shopDomain, user.id]
+      [shopDomain, user.id],
     );
 
     revalidateTag("user-projects");
@@ -53,7 +52,7 @@ export async function POST(req: NextRequest) {
     console.error("Error deleting project:", error);
     return NextResponse.json(
       { message: error?.message || "Failed to delete project" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

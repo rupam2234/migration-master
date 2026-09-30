@@ -26,7 +26,10 @@ export async function GET(req: NextRequest) {
 
   const project = req.nextUrl.searchParams.get("project");
   if (!project) {
-    return NextResponse.json({ message: "Missing project parameter" }, { status: 400 });
+    return NextResponse.json(
+      { message: "Missing project parameter" },
+      { status: 400 },
+    );
   }
 
   const force = req.nextUrl.searchParams.get("refresh") === "1";
@@ -89,4 +92,3 @@ function snapshotPayload(snapshot: EstimateSnapshot | null) {
     totalCredits: snapshot?.totalCredits ?? null,
   };
 }
-

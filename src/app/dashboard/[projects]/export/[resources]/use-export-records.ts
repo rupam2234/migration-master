@@ -1,8 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { isShopifyProject } from "@/lib/dashboard-routes";
 import { requiresScope, scopeStorageKey } from "@/lib/sharedResources";
-import { getDisplayColumns, recordId, type ExportDirection, type SnapshotMeta } from "./export-config";
-import { loadAllRecordIds, loadOwnershipSummary, loadWorkingRows, requestSnapshot, type OwnershipSummary } from "./export-api";
+import {
+  getDisplayColumns,
+  recordId,
+  type ExportDirection,
+  type SnapshotMeta,
+} from "./export-config";
+import {
+  loadAllRecordIds,
+  loadOwnershipSummary,
+  loadWorkingRows,
+  requestSnapshot,
+  type OwnershipSummary,
+} from "./export-api";
 
 export type UseExportRecordsArgs = {
   activeProject: string | null;
@@ -32,6 +43,7 @@ export function useExportRecords({
     selectedCount: 0,
     ownedCount: 0,
     newCount: 0,
+    balance: 0,
   });
   const [ownershipLoading, setOwnershipLoading] = useState(false);
 
@@ -80,7 +92,10 @@ export function useExportRecords({
           direction: exportDirection,
           resource: resourceParam,
           blogId: resourceScope,
-          preview: !localRows,
+          // Always ask the server for its first page: cached rows are only an
+          // instant paint, and without a fresh page the first 100 records could
+          // never be corrected (deletes and edits upstream stayed on screen).
+          preview: true,
         });
         if (cancelled) return;
 
@@ -100,26 +115,15 @@ export function useExportRecords({
         setSnapshotError(null);
 
         const rows = Array.isArray(data.preview) ? data.preview : [];
-
-        if (!localRows) {
-          setSelectedData(rows);
-          if (data.totalPages > 1) {
-            const rest = await loadWorkingRows(data.snapshotId, data.totalPages);
-            if (cancelled) return;
-            setSelectedData([...rows, ...rest]);
-          }
-        } else if (Array.isArray(localRows)) {
-          const rest =
-            data.totalPages > 1
-              ? await loadWorkingRows(data.snapshotId, data.totalPages)
-              : [];
-          if (cancelled) return;
-          const seen = new Set(localRows.map((r: any) => recordId(r)));
-          setSelectedData([
-            ...localRows,
-            ...[...rows, ...rest].filter((r: any) => !seen.has(recordId(r))),
-          ]);
-        }
+        const rest =
+          data.totalPages > 1
+            ? await loadWorkingRows(data.snapshotId, data.totalPages)
+            : [];
+        if (cancelled) return;
+        // The snapshot is the source of truth. Cached rows only bought an
+        // instant first paint; keeping them as the base of the list is what let
+        // records the store has since deleted or edited stay on screen forever.
+        setSelectedData([...rows, ...rest]);
 
         setInitialLoading(false);
       } catch (error: any) {
@@ -174,7 +178,9 @@ export function useExportRecords({
     };
   }, [includeAll, allRecordIds, snapshot]);
 
-  const hasUnshownRecords = Boolean(snapshot && snapshot.total > records.length);
+  const hasUnshownRecords = Boolean(
+    snapshot && snapshot.total > records.length,
+  );
 
   const selectedIds = useMemo(() => {
     if (includeAll && allRecordIds) return allRecordIds;
@@ -186,7 +192,12 @@ export function useExportRecords({
 
   useEffect(() => {
     if (!activeProject || selectedIds.length === 0) {
-      setOwnership({ selectedCount: 0, ownedCount: 0, newCount: 0 });
+      setOwnership({
+        selectedCount: 0,
+        ownedCount: 0,
+        newCount: 0,
+        balance: 0,
+      });
       setOwnershipLoading(false);
       return;
     }
@@ -207,7 +218,9 @@ export function useExportRecords({
         })
         .catch((error) => {
           if (!cancelled) {
-            setSnapshotError(error?.message ?? "We couldn’t check the selected records.");
+            setSnapshotError(
+              error?.message ?? "We couldn’t check the selected records.",
+            );
             setOwnershipLoading(false);
           }
         });
@@ -270,8 +283,7 @@ export function useExportRecords({
     setSelected,
     snapshot,
     snapshotError,
-    snapshotReady:
-      Boolean(snapshot?.id) && !snapshotError && !refreshing,
+    snapshotReady: Boolean(snapshot?.id) && !snapshotError && !refreshing,
     initialLoading,
     refreshing,
     hasUnshownRecords,

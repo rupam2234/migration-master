@@ -40,7 +40,9 @@ export default function ItemPreview({ item }: Props) {
     return (
       <div className="flex flex-col items-center justify-center gap-1.5 px-5 py-14 text-center">
         <ImageIcon size={20} className="text-primary/20" />
-        <p className="text-sm font-medium text-primary/50">No record selected</p>
+        <p className="text-sm font-medium text-primary/50">
+          No record selected
+        </p>
         <p className="text-xs text-primary/35">
           Hover a row to preview its details.
         </p>
@@ -81,7 +83,9 @@ export default function ItemPreview({ item }: Props) {
         </h2>
 
         {item.handle && (
-          <p className="mt-1 truncate text-xs text-primary/40">/{item.handle}</p>
+          <p className="mt-1 truncate text-xs text-primary/40">
+            /{item.handle}
+          </p>
         )}
       </div>
 

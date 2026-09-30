@@ -127,7 +127,10 @@ export function estimateCredits(
 }
 
 /** True when this resource/count lands entirely inside the free tier. */
-export function isFreeEstimate(resource: string, count: number | null): boolean {
+export function isFreeEstimate(
+  resource: string,
+  count: number | null,
+): boolean {
   return estimateCredits(resource, count) === 0;
 }
 
@@ -173,7 +176,11 @@ function deferred(reason: string): RawCount {
 }
 
 /** A counted resource. `exact: false` marks an approximate source count. */
-function counted(count: number, exact = true, note: string | null = null): RawCount {
+function counted(
+  count: number,
+  exact = true,
+  note: string | null = null,
+): RawCount {
   return { count, state: "OK", reason: note, exact };
 }
 
@@ -511,7 +518,8 @@ function fieldReason(
   errors: ShopifyCountsPayload["errors"],
 ): string | null {
   const match = errors?.find(
-    (error) => error.path?.[0] === field || (error.message ?? "").includes(field),
+    (error) =>
+      error.path?.[0] === field || (error.message ?? "").includes(field),
   );
 
   return match?.message ? trimReason(match.message) : null;
@@ -684,10 +692,15 @@ function readShopifyArticleCount(
   const articleCounts = nodes.map((node) => node?.count);
 
   if (articleCounts.some((count) => typeof count !== "number")) {
-    return unavailable("Shopify did not return an article count for every blog");
+    return unavailable(
+      "Shopify did not return an article count for every blog",
+    );
   }
 
-  const total = articleCounts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+  const total = articleCounts.reduce<number>(
+    (sum, count) => sum + (count ?? 0),
+    0,
+  );
   const capped =
     blogs.pageInfo?.hasNextPage === true ||
     nodes.some((node) => node?.precision === "ESTIMATED");
@@ -852,8 +865,3 @@ async function fetchWordPressCounts(
 
   return counts;
 }
-
-
-
-
-

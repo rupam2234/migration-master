@@ -1,201 +1,201 @@
 import { ShopifyResources } from ".";
 
 export interface ShopifyProductImage {
-    url: string;
-    altText?: string;
+  url: string;
+  altText?: string;
 }
 
 export interface ShopifyProductVariant {
-    id: string;
-    title: string;
-    sku?: string;
-    price: string;
-    compareAtPrice?: string | null;
-    inventoryQuantity?: number;
-    availableForSale?: boolean;
-    selectedOptions?: { name: string; value: string }[];
-    image?: { url: string; altText?: string } | null;
+  id: string;
+  title: string;
+  sku?: string;
+  price: string;
+  compareAtPrice?: string | null;
+  inventoryQuantity?: number;
+  availableForSale?: boolean;
+  selectedOptions?: { name: string; value: string }[];
+  image?: { url: string; altText?: string } | null;
 }
 
 export interface ShopifyProductOption {
-    name: string;
-    values: string[];
+  name: string;
+  values: string[];
 }
 
 export interface ShopifyProduct {
-    id: string;
-    title: string;
-    handle: string;
-    description?: string;
-    descriptionHtml?: string;
-    vendor?: string;
-    productType?: string;
-    tags?: string[];
-    status?: string;
-    createdAt: string;
-    updatedAt?: string;
-    publishedAt?: string;
-    totalInventory?: number;
-    featuredImage?: ShopifyProductImage;
-    images?: ShopifyProductImage[];
-    options?: ShopifyProductOption[];
-    priceRangeV2?: {
-        minVariantPrice: { amount: string; currencyCode: string };
-        maxVariantPrice: { amount: string; currencyCode: string };
-    };
-    variants?: ShopifyProductVariant[];
+  id: string;
+  title: string;
+  handle: string;
+  description?: string;
+  descriptionHtml?: string;
+  vendor?: string;
+  productType?: string;
+  tags?: string[];
+  status?: string;
+  createdAt: string;
+  updatedAt?: string;
+  publishedAt?: string;
+  totalInventory?: number;
+  featuredImage?: ShopifyProductImage;
+  images?: ShopifyProductImage[];
+  options?: ShopifyProductOption[];
+  priceRangeV2?: {
+    minVariantPrice: { amount: string; currencyCode: string };
+    maxVariantPrice: { amount: string; currencyCode: string };
+  };
+  variants?: ShopifyProductVariant[];
 }
 
 export interface ShopifyImage {
-    id: string;
-    alt?: string;
-    createdAt: string;
-    fileStatus: string;
-    fileErrors?: { code: string; message: string }[];
-    preview?: { image?: { url: string; width: number; height: number } };
-    // MediaImage
-    mimeType?: string;
-    image?: { url: string; width: number; height: number; altText?: string };
-    originalSource?: { fileSize?: number };
-    duration?: number;
-    url?: string;
-    originalFileSize?: number;
+  id: string;
+  alt?: string;
+  createdAt: string;
+  fileStatus: string;
+  fileErrors?: { code: string; message: string }[];
+  preview?: { image?: { url: string; width: number; height: number } };
+  // MediaImage
+  mimeType?: string;
+  image?: { url: string; width: number; height: number; altText?: string };
+  originalSource?: { fileSize?: number };
+  duration?: number;
+  url?: string;
+  originalFileSize?: number;
 }
 
 export interface ShopifyBlog {
-    id: string;
-    title: string;
-    handle: string;
+  id: string;
+  title: string;
+  handle: string;
 }
 
 export interface ShopifyArticle {
-    id: string;
-    title: string;
-    handle: string;
-    body: string;
-    author?: { name: string };
-    createdAt: string;
-    publishedAt?: string;
-    blogId?: string;
-    blogTitle?: string;
+  id: string;
+  title: string;
+  handle: string;
+  body: string;
+  author?: { name: string };
+  createdAt: string;
+  publishedAt?: string;
+  blogId?: string;
+  blogTitle?: string;
 }
 
 export interface ShopifyPage {
-    id: string;
-    title: string;
-    handle: string;
-    body: string;
-    createdAt: string;
-    updatedAt: string;
+  id: string;
+  title: string;
+  handle: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ShopifyCustomer {
-    id: string;
+  id: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phone?: string;
+  createdAt: string;
+  updatedAt?: string;
+  note?: string;
+  tags?: string[];
+  verifiedEmail?: boolean;
+  validEmailAddress?: boolean;
+  numberOfOrders?: string | number;
+  amountSpent?: { amount: string; currencyCode: string };
+  defaultAddress?: {
+    address1?: string;
+    address2?: string;
+    city?: string;
+    company?: string;
+    country?: string;
+    countryCodeV2?: string;
     firstName?: string;
     lastName?: string;
-    email?: string;
     phone?: string;
-    createdAt: string;
-    updatedAt?: string;
-    note?: string;
-    tags?: string[];
-    verifiedEmail?: boolean;
-    validEmailAddress?: boolean;
-    numberOfOrders?: string | number;
-    amountSpent?: { amount: string; currencyCode: string };
-    defaultAddress?: {
-        address1?: string;
-        address2?: string;
-        city?: string;
-        company?: string;
-        country?: string;
-        countryCodeV2?: string;
-        firstName?: string;
-        lastName?: string;
-        phone?: string;
-        province?: string;
-        provinceCode?: string;
-        zip?: string;
-    };
-    addresses?: Array<{
-        address1?: string;
-        address2?: string;
-        city?: string;
-        company?: string;
-        country?: string;
-        countryCodeV2?: string;
-        firstName?: string;
-        lastName?: string;
-        phone?: string;
-        province?: string;
-        provinceCode?: string;
-        zip?: string;
-    }>;
+    province?: string;
+    provinceCode?: string;
+    zip?: string;
+  };
+  addresses?: Array<{
+    address1?: string;
+    address2?: string;
+    city?: string;
+    company?: string;
+    country?: string;
+    countryCodeV2?: string;
+    firstName?: string;
+    lastName?: string;
+    phone?: string;
+    province?: string;
+    provinceCode?: string;
+    zip?: string;
+  }>;
 }
 
 export interface WXRConfig {
-    /** Your WordPress site URL, e.g. "https://mysite.com" */
-    siteUrl: string;
-    /** Author to attribute posts/pages to (default: "admin") */
-    defaultAuthor?: string;
-    /** WordPress export version (default: "1.2") */
-    wxrVersion?: string;
+  /** Your WordPress site URL, e.g. "https://mysite.com" */
+  siteUrl: string;
+  /** Author to attribute posts/pages to (default: "admin") */
+  defaultAuthor?: string;
+  /** WordPress export version (default: "1.2") */
+  wxrVersion?: string;
 }
 
 export interface ShopifyCouponMinimumRequirement {
-    type: "quantity" | "subtotal";
-    value: number;
-    currencyCode?: string | null;
+  type: "quantity" | "subtotal";
+  value: number;
+  currencyCode?: string | null;
 }
 
 export interface ShopifyCoupon {
-    id: string;
-    code: string;
-    title: string;
-    summary?: string;
-    sourceDiscountId: string;
-    sourceType: string;
-    startsAt: string;
-    endsAt?: string | null;
-    status?: string | null;
-    usageLimit?: number | null;
-    appliesOncePerCustomer?: boolean;
-    discountType: "percentage" | "fixed_amount" | "free_shipping" | "unsupported";
-    couponAmount: number;
-    discountCurrency?: string | null;
-    appliesOnEachItem?: boolean;
-    productIds?: string[];
-    minimumRequirement?: ShopifyCouponMinimumRequirement | null;
-    maximumRequirement?: ShopifyCouponMinimumRequirement | null;
-    usageLimitPerUser?: number | null;
-    notes?: string[];
-    supported?: boolean;
+  id: string;
+  code: string;
+  title: string;
+  summary?: string;
+  sourceDiscountId: string;
+  sourceType: string;
+  startsAt: string;
+  endsAt?: string | null;
+  status?: string | null;
+  usageLimit?: number | null;
+  appliesOncePerCustomer?: boolean;
+  discountType: "percentage" | "fixed_amount" | "free_shipping" | "unsupported";
+  couponAmount: number;
+  discountCurrency?: string | null;
+  appliesOnEachItem?: boolean;
+  productIds?: string[];
+  minimumRequirement?: ShopifyCouponMinimumRequirement | null;
+  maximumRequirement?: ShopifyCouponMinimumRequirement | null;
+  usageLimitPerUser?: number | null;
+  notes?: string[];
+  supported?: boolean;
 }
 
 /** Escape characters that are unsafe inside XML text nodes */
 function escapeXml(str: string): string {
-    return str
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&apos;");
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
 /** Wrap in CDATA so rich HTML bodies survive the XML round-trip */
 function cdata(str: string): string {
-    // Escape any ]]> sequences inside the content so CDATA stays valid
-    return `<![CDATA[${str.replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
+  // Escape any ]]> sequences inside the content so CDATA stays valid
+  return `<![CDATA[${str.replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 }
 
 /** Format an ISO date string to RFC-2822 (WordPress pubDate) */
 function toRFC2822(iso: string): string {
-    return new Date(iso).toUTCString();
+  return new Date(iso).toUTCString();
 }
 
 /** Format an ISO date string to MySQL datetime (WordPress post_date) */
 function toMySQLDate(iso: string): string {
-    return new Date(iso).toISOString().replace("T", " ").substring(0, 19);
+  return new Date(iso).toISOString().replace("T", " ").substring(0, 19);
 }
 
 /**
@@ -207,33 +207,33 @@ function toMySQLDate(iso: string): string {
  * globally unique across chunked exports with no extra bookkeeping.
  */
 function gidToId(gid: string): number {
-    const match = gid.match(/\/(\d+)$/);
-    if (match) return parseInt(match[1], 10);
-    // Fallback: simple hash
-    return Math.abs(
-        gid.split("").reduce((acc, c) => (acc << 5) - acc + c.charCodeAt(0), 0)
-    );
+  const match = gid.match(/\/(\d+)$/);
+  if (match) return parseInt(match[1], 10);
+  // Fallback: simple hash
+  return Math.abs(
+    gid.split("").reduce((acc, c) => (acc << 5) - acc + c.charCodeAt(0), 0),
+  );
 }
 
 /** Derive a filename from a URL */
 function urlToFilename(url: string): string {
-    try {
-        const { pathname } = new URL(url);
-        return pathname.split("/").pop() ?? "file";
-    } catch {
-        return url.split("/").pop() ?? "file";
-    }
+  try {
+    const { pathname } = new URL(url);
+    return pathname.split("/").pop() ?? "file";
+  } catch {
+    return url.split("/").pop() ?? "file";
+  }
 }
 
 /** Strip extension from filename */
 function stripExt(filename: string): string {
-    return filename.replace(/\.[^.]+$/, "");
+  return filename.replace(/\.[^.]+$/, "");
 }
 
 function wxrHeader(cfg: WXRConfig, title: string): string {
-    const version = cfg.wxrVersion ?? "1.2";
-    const pubDate = new Date().toUTCString();
-    return `<?xml version="1.0" encoding="UTF-8"?>
+  const version = cfg.wxrVersion ?? "1.2";
+  const pubDate = new Date().toUTCString();
+  return `<?xml version="1.0" encoding="UTF-8"?>
         <rss version="2.0"
         xmlns:excerpt="http://wordpress.org/export/${version}/excerpt/"
         xmlns:content="http://purl.org/rss/1.0/modules/content/"
@@ -253,7 +253,7 @@ function wxrHeader(cfg: WXRConfig, title: string): string {
 }
 
 function wxrFooter(): string {
-    return `</channel>\n</rss>`;
+  return `</channel>\n</rss>`;
 }
 
 /**
@@ -262,29 +262,26 @@ function wxrFooter(): string {
  * from the source URL during import.
  */
 export function generateImagesWXR(
-    images: ShopifyImage[],
-    cfg: WXRConfig
+  images: ShopifyImage[],
+  cfg: WXRConfig,
 ): string {
-    const author = cfg.defaultAuthor ?? "admin";
-    const items = images
-        .map((img) => {
-            // Resolve the best URL available across all file types
-            const sourceUrl =
-                img.image?.url ??
-                img.preview?.image?.url ??
-                img.url ??
-                "";
+  const author = cfg.defaultAuthor ?? "admin";
+  const items = images
+    .map((img) => {
+      // Resolve the best URL available across all file types
+      const sourceUrl =
+        img.image?.url ?? img.preview?.image?.url ?? img.url ?? "";
 
-            if (!sourceUrl) return ""; // Skip files with no resolvable URL
+      if (!sourceUrl) return ""; // Skip files with no resolvable URL
 
-            const postId = gidToId(img.id);
-            const filename = urlToFilename(sourceUrl);
-            const slug = stripExt(filename);
-            const altText = img.alt ?? img.image?.altText ?? "";
-            const postDate = toMySQLDate(img.createdAt);
-            const pubDate = toRFC2822(img.createdAt);
+      const postId = gidToId(img.id);
+      const filename = urlToFilename(sourceUrl);
+      const slug = stripExt(filename);
+      const altText = img.alt ?? img.image?.altText ?? "";
+      const postDate = toMySQLDate(img.createdAt);
+      const pubDate = toRFC2822(img.createdAt);
 
-            return `<item>
+      return `<item>
                         <title>${escapeXml(filename)}</title>
                         <link>${escapeXml(cfg.siteUrl)}/?attachment_id=${postId}</link>
                         <pubDate>${pubDate}</pubDate>
@@ -311,11 +308,11 @@ export function generateImagesWXR(
                         <wp:meta_value>${cdata(img.id)}</wp:meta_value>
                         </wp:postmeta>
                     </item>`;
-        })
-        .filter(Boolean)
-        .join("\n");
+    })
+    .filter(Boolean)
+    .join("\n");
 
-    return wxrHeader(cfg, "Shopify Media Export") + items + "\n" + wxrFooter();
+  return wxrHeader(cfg, "Shopify Media Export") + items + "\n" + wxrFooter();
 }
 
 /**
@@ -328,25 +325,27 @@ export function generateImagesWXR(
  *   term IDs stay unique across files.
  */
 export function generateBlogsWXR(
-    blogs: ShopifyBlog[],
-    cfg: WXRConfig,
-    startTermId: number = 1
+  blogs: ShopifyBlog[],
+  cfg: WXRConfig,
+  startTermId: number = 1,
 ): string {
-    let termIdCounter = startTermId;
+  let termIdCounter = startTermId;
 
-    const categoryBlocks = blogs
-        .map((blog) => {
-            const termId = termIdCounter++;
-            return `  <wp:category>
+  const categoryBlocks = blogs
+    .map((blog) => {
+      const termId = termIdCounter++;
+      return `  <wp:category>
     <wp:term_id>${termId}</wp:term_id>
     <wp:category_nicename>${cdata(blog.handle)}</wp:category_nicename>
     <wp:category_parent></wp:category_parent>
     <wp:cat_name>${cdata(blog.title)}</wp:cat_name>
   </wp:category>`;
-        })
-        .join("\n");
+    })
+    .join("\n");
 
-    return wxrHeader(cfg, "Shopify Blogs Export") + categoryBlocks + "\n" + wxrFooter();
+  return (
+    wxrHeader(cfg, "Shopify Blogs Export") + categoryBlocks + "\n" + wxrFooter()
+  );
 }
 
 /**
@@ -360,40 +359,39 @@ export function generateBlogsWXR(
  * Replace plugin) to swap Shopify CDN URLs for WordPress media URLs.
  */
 export function generateArticlesWXR(
-    articles: ShopifyArticle[],
-    cfg: WXRConfig
+  articles: ShopifyArticle[],
+  cfg: WXRConfig,
 ): string {
-    const author = cfg.defaultAuthor ?? "admin";
+  const author = cfg.defaultAuthor ?? "admin";
 
-    // Build a map of blogId → handle so we can look up the category slug.
-    // The handle is embedded in the GID: gid://shopify/Blog/123 doesn't
-    // carry the handle, so we derive the slug from the title instead as
-    // a safe fallback (matches what generateBlogsWXR produces).
-    function titleToSlug(title: string): string {
-        return title
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "");
-    }
+  // Build a map of blogId → handle so we can look up the category slug.
+  // The handle is embedded in the GID: gid://shopify/Blog/123 doesn't
+  // carry the handle, so we derive the slug from the title instead as
+  // a safe fallback (matches what generateBlogsWXR produces).
+  function titleToSlug(title: string): string {
+    return title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+  }
 
-    const items = articles
-        .map((article) => {
-            const postId = gidToId(article.id);
-            const publishDate = article.publishedAt ?? article.createdAt;
-            const postDate = toMySQLDate(publishDate);
-            const pubDate = toRFC2822(publishDate);
-            const categorySlug = article.blogTitle
-                ? titleToSlug(article.blogTitle)
-                : "";
-            const categoryName = article.blogTitle ?? "";
-            const authorName = article.author?.name ?? author;
+  const items = articles
+    .map((article) => {
+      const postId = gidToId(article.id);
+      const publishDate = article.publishedAt ?? article.createdAt;
+      const postDate = toMySQLDate(publishDate);
+      const pubDate = toRFC2822(publishDate);
+      const categorySlug = article.blogTitle
+        ? titleToSlug(article.blogTitle)
+        : "";
+      const categoryName = article.blogTitle ?? "";
+      const authorName = article.author?.name ?? author;
 
-            const categoryTag =
-                categorySlug
-                    ? `    <category domain="category" nicename="${escapeXml(categorySlug)}">${cdata(categoryName)}</category>`
-                    : "";
+      const categoryTag = categorySlug
+        ? `    <category domain="category" nicename="${escapeXml(categorySlug)}">${cdata(categoryName)}</category>`
+        : "";
 
-            return `  <item>
+      return `  <item>
     <title>${escapeXml(article.title)}</title>
     <link>${escapeXml(cfg.siteUrl)}/${escapeXml(article.handle)}/</link>
     <pubDate>${pubDate}</pubDate>
@@ -417,29 +415,26 @@ ${categoryTag}
       <wp:meta_value>${cdata(article.id)}</wp:meta_value>
     </wp:postmeta>
   </item>`;
-        })
-        .join("\n");
+    })
+    .join("\n");
 
-    return wxrHeader(cfg, "Shopify Articles Export") + items + "\n" + wxrFooter();
+  return wxrHeader(cfg, "Shopify Articles Export") + items + "\n" + wxrFooter();
 }
 
 /**
  * Generates a WXR file containing all Shopify pages as
  * WordPress pages. Same image URL caveat applies as for articles.
  */
-export function generatePagesWXR(
-    pages: ShopifyPage[],
-    cfg: WXRConfig
-): string {
-    const author = cfg.defaultAuthor ?? "admin";
+export function generatePagesWXR(pages: ShopifyPage[], cfg: WXRConfig): string {
+  const author = cfg.defaultAuthor ?? "admin";
 
-    const items = pages
-        .map((page) => {
-            const postId = gidToId(page.id);
-            const postDate = toMySQLDate(page.createdAt);
-            const pubDate = toRFC2822(page.createdAt);
+  const items = pages
+    .map((page) => {
+      const postId = gidToId(page.id);
+      const postDate = toMySQLDate(page.createdAt);
+      const pubDate = toRFC2822(page.createdAt);
 
-            return `  <item>
+      return `  <item>
     <title>${escapeXml(page.title)}</title>
     <link>${escapeXml(cfg.siteUrl)}/${escapeXml(page.handle)}/</link>
     <pubDate>${pubDate}</pubDate>
@@ -462,10 +457,10 @@ export function generatePagesWXR(
       <wp:meta_value>${cdata(page.id)}</wp:meta_value>
     </wp:postmeta>
   </item>`;
-        })
-        .join("\n");
+    })
+    .join("\n");
 
-    return wxrHeader(cfg, "Shopify Pages Export") + items + "\n" + wxrFooter();
+  return wxrHeader(cfg, "Shopify Pages Export") + items + "\n" + wxrFooter();
 }
 
 /**
@@ -476,17 +471,17 @@ export function generatePagesWXR(
  * a very large catalog, salt the input string per-product.
  */
 function pseudoIdFromString(str: string): number {
-    const hash = Math.abs(
-        str.split("").reduce((acc, c) => (acc << 5) - acc + c.charCodeAt(0), 0)
-    );
-    return 900_000_000_000 + hash;
+  const hash = Math.abs(
+    str.split("").reduce((acc, c) => (acc << 5) - acc + c.charCodeAt(0), 0),
+  );
+  return 900_000_000_000 + hash;
 }
 
 function slugify(title: string): string {
-    return title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 /**
@@ -496,138 +491,154 @@ function slugify(title: string): string {
  * Supports: string, number, and plain objects/arrays of those.
  */
 function phpSerialize(value: unknown): string {
-    if (typeof value === "string") {
-        return `s:${Buffer.byteLength(value, "utf8")}:"${value}";`;
-    }
-    if (typeof value === "number") {
-        return Number.isInteger(value) ? `i:${value};` : `d:${value};`;
-    }
-    if (typeof value === "boolean") {
-        return `b:${value ? 1 : 0};`;
-    }
-    if (Array.isArray(value)) {
-        const body = value
-            .map((v, i) => phpSerialize(i) + phpSerialize(v))
-            .join("");
-        return `a:${value.length}:{${body}}`;
-    }
-    if (value && typeof value === "object") {
-        const entries = Object.entries(value as Record<string, unknown>);
-        const body = entries
-            .map(([k, v]) => phpSerialize(k) + phpSerialize(v))
-            .join("");
-        return `a:${entries.length}:{${body}}`;
-    }
-    return `N;`; // null / undefined
+  if (typeof value === "string") {
+    return `s:${Buffer.byteLength(value, "utf8")}:"${value}";`;
+  }
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? `i:${value};` : `d:${value};`;
+  }
+  if (typeof value === "boolean") {
+    return `b:${value ? 1 : 0};`;
+  }
+  if (Array.isArray(value)) {
+    const body = value
+      .map((v, i) => phpSerialize(i) + phpSerialize(v))
+      .join("");
+    return `a:${value.length}:{${body}}`;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    const body = entries
+      .map(([k, v]) => phpSerialize(k) + phpSerialize(v))
+      .join("");
+    return `a:${entries.length}:{${body}}`;
+  }
+  return `N;`; // null / undefined
 }
 
 function formatCouponProductIds(productIds: string[] | undefined): string {
-    return (productIds ?? [])
-        .map((productId) => gidToId(productId))
-        .filter((id) => Number.isFinite(id) && id > 0)
-        .join(",");
+  return (productIds ?? [])
+    .map((productId) => gidToId(productId))
+    .filter((id) => Number.isFinite(id) && id > 0)
+    .join(",");
 }
 
 function toWPDateOnly(iso: string): string {
-    // WooCommerce's legacy "expiry_date" meta is a plain Y-m-d string.
-    return new Date(iso).toISOString().substring(0, 10);
+  // WooCommerce's legacy "expiry_date" meta is a plain Y-m-d string.
+  return new Date(iso).toISOString().substring(0, 10);
 }
 
-function couponMetaValue(value: string | number | boolean | null | undefined): string {
-    if (value === null || value === undefined) return "";
-    if (typeof value === "boolean") return value ? "yes" : "no";
-    return String(value);
+function couponMetaValue(
+  value: string | number | boolean | null | undefined,
+): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
 }
 
 export function generateCouponsWXR(
-    coupons: any[], // ShopifyCoupon[] — using any here since interface lives in your original file
-    cfg: { siteUrl: string; defaultAuthor?: string; wxrVersion?: string },
+  coupons: any[], // ShopifyCoupon[] — using any here since interface lives in your original file
+  cfg: { siteUrl: string; defaultAuthor?: string; wxrVersion?: string },
 ): string {
-    const author = cfg.defaultAuthor ?? "admin";
+  const author = cfg.defaultAuthor ?? "admin";
 
-    const items = coupons
-        .map((coupon) => {
-            const postId = gidToId(`${coupon.sourceDiscountId}:${coupon.code}`);
-            const postDate = toMySQLDate(coupon.startsAt);
-            const pubDate = toRFC2822(coupon.startsAt);
-            const productIds = formatCouponProductIds(coupon.productIds);
-            const hasProductRestrictions = Boolean(productIds);
-            const couponType =
-                coupon.discountType === "percentage"
-                    ? "percent"
-                    : coupon.discountType === "free_shipping"
-                        ? "fixed_cart"
-                        : coupon.discountType === "fixed_amount"
-                            ? coupon.appliesOnEachItem && hasProductRestrictions
-                                ? "fixed_product"
-                                : "fixed_cart"
-                            : "fixed_cart";
-            const isSupported = coupon.supported !== false;
-            const postStatus = isSupported ? "publish" : "draft";
-            const notes = [
-                ...(coupon.notes ?? []),
-                !isSupported
-                    ? "This coupon was imported as a draft because some Shopify rules could not be mapped directly."
-                    : "",
-            ].filter(Boolean);
+  const items = coupons
+    .map((coupon) => {
+      const postId = gidToId(`${coupon.sourceDiscountId}:${coupon.code}`);
+      const postDate = toMySQLDate(coupon.startsAt);
+      const pubDate = toRFC2822(coupon.startsAt);
+      const productIds = formatCouponProductIds(coupon.productIds);
+      const hasProductRestrictions = Boolean(productIds);
+      const couponType =
+        coupon.discountType === "percentage"
+          ? "percent"
+          : coupon.discountType === "free_shipping"
+            ? "fixed_cart"
+            : coupon.discountType === "fixed_amount"
+              ? coupon.appliesOnEachItem && hasProductRestrictions
+                ? "fixed_product"
+                : "fixed_cart"
+              : "fixed_cart";
+      const isSupported = coupon.supported !== false;
+      const postStatus = isSupported ? "publish" : "draft";
+      const notes = [
+        ...(coupon.notes ?? []),
+        !isSupported
+          ? "This coupon was imported as a draft because some Shopify rules could not be mapped directly."
+          : "",
+      ].filter(Boolean);
 
-            // ---- CORRECTED: real WooCommerce coupon meta keys (no underscore) ----
-            const metaBlocks: [string, string][] = [
-                ["discount_type", couponType],
-                ["coupon_amount", String(coupon.couponAmount ?? 0)],
-                ["individual_use", "no"], // stacking behavior — not a migration-status flag
-                ["usage_limit", couponMetaValue(coupon.usageLimit)],
-                ["usage_limit_per_user", coupon.appliesOncePerCustomer ? "1" : couponMetaValue(coupon.usageLimitPerUser)],
-                ["free_shipping", coupon.discountType === "free_shipping" ? "yes" : "no"],
-                ["exclude_sale_items", "no"],
-            ];
+      // ---- CORRECTED: real WooCommerce coupon meta keys (no underscore) ----
+      const metaBlocks: [string, string][] = [
+        ["discount_type", couponType],
+        ["coupon_amount", String(coupon.couponAmount ?? 0)],
+        ["individual_use", "no"], // stacking behavior — not a migration-status flag
+        ["usage_limit", couponMetaValue(coupon.usageLimit)],
+        [
+          "usage_limit_per_user",
+          coupon.appliesOncePerCustomer
+            ? "1"
+            : couponMetaValue(coupon.usageLimitPerUser),
+        ],
+        [
+          "free_shipping",
+          coupon.discountType === "free_shipping" ? "yes" : "no",
+        ],
+        ["exclude_sale_items", "no"],
+      ];
 
-            if (productIds) {
-                metaBlocks.push(["product_ids", productIds]);
-            }
+      if (productIds) {
+        metaBlocks.push(["product_ids", productIds]);
+      }
 
-            if (coupon.minimumRequirement?.type === "subtotal") {
-                metaBlocks.push(["minimum_amount", String(coupon.minimumRequirement.value)]);
-            } else if (coupon.minimumRequirement?.type === "quantity") {
-                notes.push(
-                    `Minimum quantity of ${coupon.minimumRequirement.value} could not be mapped directly to a WooCommerce coupon field.`,
-                );
-            }
+      if (coupon.minimumRequirement?.type === "subtotal") {
+        metaBlocks.push([
+          "minimum_amount",
+          String(coupon.minimumRequirement.value),
+        ]);
+      } else if (coupon.minimumRequirement?.type === "quantity") {
+        notes.push(
+          `Minimum quantity of ${coupon.minimumRequirement.value} could not be mapped directly to a WooCommerce coupon field.`,
+        );
+      }
 
-            // ---- NEW: maximum spend support ----
-            if (coupon.maximumRequirement?.type === "subtotal") {
-                metaBlocks.push(["maximum_amount", String(coupon.maximumRequirement.value)]);
-            } else if (coupon.maximumRequirement?.type === "quantity") {
-                notes.push(
-                    `Maximum quantity of ${coupon.maximumRequirement.value} could not be mapped directly to a WooCommerce coupon field.`,
-                );
-            }
+      // ---- NEW: maximum spend support ----
+      if (coupon.maximumRequirement?.type === "subtotal") {
+        metaBlocks.push([
+          "maximum_amount",
+          String(coupon.maximumRequirement.value),
+        ]);
+      } else if (coupon.maximumRequirement?.type === "quantity") {
+        notes.push(
+          `Maximum quantity of ${coupon.maximumRequirement.value} could not be mapped directly to a WooCommerce coupon field.`,
+        );
+      }
 
-            // ---- CORRECTED: expiry_date key + Y-m-d format (was _date_expires + timestamp) ----
-            if (coupon.endsAt) {
-                metaBlocks.push(["expiry_date", toWPDateOnly(coupon.endsAt)]);
-            }
+      // ---- CORRECTED: expiry_date key + Y-m-d format (was _date_expires + timestamp) ----
+      if (coupon.endsAt) {
+        metaBlocks.push(["expiry_date", toWPDateOnly(coupon.endsAt)]);
+      }
 
-            // ---- Custom/internal tracking meta — underscore prefix is correct here,
-            // since these are your own fields, not WooCommerce's. Underscore also
-            // hides them from the default WP custom-fields UI, which is what you want. ----
-            metaBlocks.push(["_shopify_gid", coupon.sourceDiscountId]);
-            metaBlocks.push(["_shopify_discount_type", coupon.sourceType]);
-            metaBlocks.push(["_shopify_coupon_code", coupon.code]);
-            if (notes.length > 0) {
-                metaBlocks.push(["_migration_notes", notes.join(" | ")]);
-            }
+      // ---- Custom/internal tracking meta — underscore prefix is correct here,
+      // since these are your own fields, not WooCommerce's. Underscore also
+      // hides them from the default WP custom-fields UI, which is what you want. ----
+      metaBlocks.push(["_shopify_gid", coupon.sourceDiscountId]);
+      metaBlocks.push(["_shopify_discount_type", coupon.sourceType]);
+      metaBlocks.push(["_shopify_coupon_code", coupon.code]);
+      if (notes.length > 0) {
+        metaBlocks.push(["_migration_notes", notes.join(" | ")]);
+      }
 
-            const metaXml = metaBlocks
-                .map(
-                    ([key, value]) => `    <wp:postmeta>
+      const metaXml = metaBlocks
+        .map(
+          ([key, value]) => `    <wp:postmeta>
       <wp:meta_key>${cdata(key)}</wp:meta_key>
       <wp:meta_value>${cdata(value)}</wp:meta_value>
     </wp:postmeta>`,
-                )
-                .join("\n");
+        )
+        .join("\n");
 
-            return `  <item>
+      return `  <item>
     <title>${escapeXml(coupon.code)}</title>
     <link>${escapeXml(cfg.siteUrl)}/?post_type=shop_coupon&amp;p=${postId}</link>
     <pubDate>${pubDate}</pubDate>
@@ -647,11 +658,10 @@ export function generateCouponsWXR(
     <wp:is_sticky>0</wp:is_sticky>
 ${metaXml}
   </item>`;
-        })
-        .join("\n");
+    })
+    .join("\n");
 
-    return wxrHeader(cfg, "Shopify Coupons Export") + items + "\n" + wxrFooter();
-
+  return wxrHeader(cfg, "Shopify Coupons Export") + items + "\n" + wxrFooter();
 }
 
 /**
@@ -664,44 +674,44 @@ ${metaXml}
  * fs.writeFileSync("images.xml", xml);
  */
 export function generateWXR(
-    resource: ShopifyResources,
-    data: any[],
-    cfg: WXRConfig
+  resource: ShopifyResources,
+  data: any[],
+  cfg: WXRConfig,
 ): string {
-    switch (resource) {
-        case "images":
-            return generateImagesWXR(data as ShopifyImage[], cfg);
-        case "blogs":
-            return generateBlogsWXR(data as ShopifyBlog[], cfg);
-        case "articles":
-            return generateArticlesWXR(data as ShopifyArticle[], cfg);
-        case "pages":
-            return generatePagesWXR(data as ShopifyPage[], cfg);
-        case "products":
-            return generateProductsWXR(data as ShopifyProduct[], cfg);
-        case "customers":
-            return generateCustomersWXR(data as ShopifyCustomer[], cfg);
-        case "coupons":
-            return generateCouponsWXR(data as ShopifyCoupon[], cfg);
-        default:
-            throw new Error(`Unknown WXR resource: ${resource}`);
-    }
+  switch (resource) {
+    case "images":
+      return generateImagesWXR(data as ShopifyImage[], cfg);
+    case "blogs":
+      return generateBlogsWXR(data as ShopifyBlog[], cfg);
+    case "articles":
+      return generateArticlesWXR(data as ShopifyArticle[], cfg);
+    case "pages":
+      return generatePagesWXR(data as ShopifyPage[], cfg);
+    case "products":
+      return generateProductsWXR(data as ShopifyProduct[], cfg);
+    case "customers":
+      return generateCustomersWXR(data as ShopifyCustomer[], cfg);
+    case "coupons":
+      return generateCouponsWXR(data as ShopifyCoupon[], cfg);
+    default:
+      throw new Error(`Unknown WXR resource: ${resource}`);
+  }
 }
 
 function chunkArray<T>(items: T[], size: number): T[][] {
-    if (size <= 0) return [items];
-    const chunks: T[][] = [];
-    for (let i = 0; i < items.length; i += size) {
-        chunks.push(items.slice(i, i + size));
-    }
-    return chunks;
+  if (size <= 0) return [items];
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
 }
 
 export interface WXRChunk {
-    /** Suggested filename, e.g. "shopify-images-part1.xml" */
-    filename: string;
-    xml: string;
-    itemCount: number;
+  /** Suggested filename, e.g. "shopify-images-part1.xml" */
+  filename: string;
+  xml: string;
+  itemCount: number;
 }
 
 /**
@@ -719,15 +729,15 @@ export interface WXRChunk {
  * more (or needs less).
  */
 const DEFAULT_CHUNK_SIZE: Record<ShopifyResources, number> = {
-    images: 75,
-    blogs: 500,
-    articles: 250,
-    pages: 250,
-    orders: 200,
-    customers: 500,
-    single_article: 1,
-    products: 50,
-    coupons: 200,
+  images: 75,
+  blogs: 500,
+  articles: 250,
+  pages: 250,
+  orders: 200,
+  customers: 500,
+  single_article: 1,
+  products: 50,
+  coupons: 200,
 };
 
 /**
@@ -743,67 +753,67 @@ const DEFAULT_CHUNK_SIZE: Record<ShopifyResources, number> = {
  * }
  */
 export function generateWXRChunks(
-    resource: ShopifyResources,
-    data: any[],
-    cfg: WXRConfig,
-    chunkSize?: number
+  resource: ShopifyResources,
+  data: any[],
+  cfg: WXRConfig,
+  chunkSize?: number,
 ): WXRChunk[] {
-    const size = chunkSize ?? DEFAULT_CHUNK_SIZE[resource] ?? 100;
-    const batches = chunkArray(data, size);
-    const multiPart = batches.length > 1;
+  const size = chunkSize ?? DEFAULT_CHUNK_SIZE[resource] ?? 100;
+  const batches = chunkArray(data, size);
+  const multiPart = batches.length > 1;
 
-    let termIdOffset = 0; // only used for blogs, to keep term_id unique
+  let termIdOffset = 0; // only used for blogs, to keep term_id unique
 
-    return batches.map((batch, i) => {
-        const partLabel = multiPart ? `-part${i + 1}` : "";
-        let xml: string;
+  return batches.map((batch, i) => {
+    const partLabel = multiPart ? `-part${i + 1}` : "";
+    let xml: string;
 
-        if (resource === "blogs") {
-            xml = generateBlogsWXR(batch as ShopifyBlog[], cfg, termIdOffset + 1);
-            termIdOffset += batch.length;
-        } else {
-            xml = generateWXR(resource, batch, cfg);
-        }
+    if (resource === "blogs") {
+      xml = generateBlogsWXR(batch as ShopifyBlog[], cfg, termIdOffset + 1);
+      termIdOffset += batch.length;
+    } else {
+      xml = generateWXR(resource, batch, cfg);
+    }
 
-        return {
-            filename: `shopify-${resource}${partLabel}.xml`,
-            xml,
-            itemCount: batch.length,
-        };
-    });
+    return {
+      filename: `shopify-${resource}${partLabel}.xml`,
+      xml,
+      itemCount: batch.length,
+    };
+  });
 }
 
 export function generateProductsWXR(
-    products: ShopifyProduct[],
-    cfg: WXRConfig
+  products: ShopifyProduct[],
+  cfg: WXRConfig,
 ): string {
-    const author = cfg.defaultAuthor ?? "admin";
-    const blocks: string[] = [];
+  const author = cfg.defaultAuthor ?? "admin";
+  const blocks: string[] = [];
 
-    for (const product of products) {
-        const postId = gidToId(product.id);
-        const postDate = toMySQLDate(product.createdAt);
-        const pubDate = toRFC2822(product.publishedAt ?? product.createdAt);
-        const variants = product.variants ?? [];
-        const isVariable =
-            variants.length > 1 ||
-            (variants.length === 1 && variants[0].title !== "Default Title");
+  for (const product of products) {
+    const postId = gidToId(product.id);
+    const postDate = toMySQLDate(product.createdAt);
+    const pubDate = toRFC2822(product.publishedAt ?? product.createdAt);
+    const variants = product.variants ?? [];
+    const isVariable =
+      variants.length > 1 ||
+      (variants.length === 1 && variants[0].title !== "Default Title");
 
-        // ---- Images: emit as attachment items parented to this product ----
-        const allImages = [
-            ...(product.featuredImage ? [product.featuredImage] : []),
-            ...(product.images ?? []).filter(
-                (img) => img.url !== product.featuredImage?.url
-            ),
-        ];
+    // ---- Images: emit as attachment items parented to this product ----
+    const allImages = [
+      ...(product.featuredImage ? [product.featuredImage] : []),
+      ...(product.images ?? []).filter(
+        (img) => img.url !== product.featuredImage?.url,
+      ),
+    ];
 
-        const attachmentIds: number[] = [];
-        const attachmentItems = allImages.map((img) => {
-            const attId = pseudoIdFromString(img.url);
-            attachmentIds.push(attId);
-            const filename = urlToFilename(img.url);
+    const attachmentIds: number[] = [];
+    const attachmentItems = allImages.map((img) => {
+      const attId = pseudoIdFromString(img.url);
+      attachmentIds.push(attId);
+      const filename = urlToFilename(img.url);
 
-            return `  <item>
+      return `  <item>
                 <title>${escapeXml(filename)}</title>
                 <link>${escapeXml(cfg.siteUrl)}/?attachment_id=${attId}</link>
                 <pubDate>${pubDate}</pubDate>
@@ -826,85 +836,91 @@ export function generateProductsWXR(
                 <wp:meta_value>${cdata(img.altText ?? "")}</wp:meta_value>
                 </wp:postmeta>
             </item>`;
-        });
+    });
 
-        // ---- Price / stock ----
-        const minPrice = product.priceRangeV2?.minVariantPrice.amount;
-        const simplePrice = variants[0]?.price ?? minPrice ?? "0.00";
-        const simpleCompareAt = variants[0]?.compareAtPrice ?? null;
-        const onSale =
-            simpleCompareAt && parseFloat(simpleCompareAt) > parseFloat(simplePrice);
+    // ---- Price / stock ----
+    const minPrice = product.priceRangeV2?.minVariantPrice.amount;
+    const simplePrice = variants[0]?.price ?? minPrice ?? "0.00";
+    const simpleCompareAt = variants[0]?.compareAtPrice ?? null;
+    const onSale =
+      simpleCompareAt && parseFloat(simpleCompareAt) > parseFloat(simplePrice);
 
-        const totalStock =
-            product.totalInventory ??
-            variants.reduce((sum, v) => sum + (v.inventoryQuantity ?? 0), 0);
-        const inStock =
-            variants.some((v) => v.availableForSale) || totalStock > 0;
+    const totalStock =
+      product.totalInventory ??
+      variants.reduce((sum, v) => sum + (v.inventoryQuantity ?? 0), 0);
+    const inStock = variants.some((v) => v.availableForSale) || totalStock > 0;
 
-        // ---- Attributes (needed even for simple products with 1 option) ----
-        const attributesArray: Record<string, unknown> = {};
-        (product.options ?? []).forEach((opt, i) => {
-            attributesArray[slugify(opt.name)] = {
-                name: opt.name,
-                value: opt.values.join(" | "),
-                position: i,
-                is_visible: 1,
-                is_variation: isVariable ? 1 : 0,
-                is_taxonomy: 0,
-            };
-        });
+    // ---- Attributes (needed even for simple products with 1 option) ----
+    const attributesArray: Record<string, unknown> = {};
+    (product.options ?? []).forEach((opt, i) => {
+      attributesArray[slugify(opt.name)] = {
+        name: opt.name,
+        value: opt.values.join(" | "),
+        position: i,
+        is_visible: 1,
+        is_variation: isVariable ? 1 : 0,
+        is_taxonomy: 0,
+      };
+    });
 
-        // ---- Category / tag tags ----
-        const categoryTag = product.productType
-            ? `    <category domain="product_cat" nicename="${escapeXml(
-                slugify(product.productType)
-            )}">${cdata(product.productType)}</category>\n`
-            : "";
-        const tagTags = (product.tags ?? [])
-            .map(
-                (tag) =>
-                    `    <category domain="product_tag" nicename="${escapeXml(
-                        slugify(tag)
-                    )}">${cdata(tag)}</category>`
-            )
-            .join("\n");
+    // ---- Category / tag tags ----
+    const categoryTag = product.productType
+      ? `    <category domain="product_cat" nicename="${escapeXml(
+          slugify(product.productType),
+        )}">${cdata(product.productType)}</category>\n`
+      : "";
+    const tagTags = (product.tags ?? [])
+      .map(
+        (tag) =>
+          `    <category domain="product_tag" nicename="${escapeXml(
+            slugify(tag),
+          )}">${cdata(tag)}</category>`,
+      )
+      .join("\n");
 
-        const productMeta: [string, string][] = [
-            ["_sku", variants[0]?.sku ?? ""],
-            ["_regular_price", onSale ? String(simpleCompareAt) : String(simplePrice)],
-            ["_price", String(simplePrice)],
-            ["_manage_stock", "yes"],
-            ["_stock", String(totalStock)],
-            ["_stock_status", inStock ? "instock" : "outofstock"],
-            ["_visibility", "visible"],
-            ["_product_attributes", phpSerialize(attributesArray)],
-            ["_shopify_gid", product.id],
-        ];
-        if (onSale) productMeta.push(["_sale_price", String(simplePrice)]);
-        if (attachmentIds.length > 0) {
-            productMeta.push(["_thumbnail_id", String(attachmentIds[0])]);
-        }
-        if (attachmentIds.length > 1) {
-            productMeta.push(["_product_image_gallery", attachmentIds.slice(1).join(",")]);
-        }
+    const productMeta: [string, string][] = [
+      ["_sku", variants[0]?.sku ?? ""],
+      [
+        "_regular_price",
+        onSale ? String(simpleCompareAt) : String(simplePrice),
+      ],
+      ["_price", String(simplePrice)],
+      ["_manage_stock", "yes"],
+      ["_stock", String(totalStock)],
+      ["_stock_status", inStock ? "instock" : "outofstock"],
+      ["_visibility", "visible"],
+      ["_product_attributes", phpSerialize(attributesArray)],
+      ["_shopify_gid", product.id],
+    ];
+    if (onSale) productMeta.push(["_sale_price", String(simplePrice)]);
+    if (attachmentIds.length > 0) {
+      productMeta.push(["_thumbnail_id", String(attachmentIds[0])]);
+    }
+    if (attachmentIds.length > 1) {
+      productMeta.push([
+        "_product_image_gallery",
+        attachmentIds.slice(1).join(","),
+      ]);
+    }
 
-        const productMetaXml = productMeta
-            .map(
-                ([key, value]) => `    <wp:postmeta>
+    const productMetaXml = productMeta
+      .map(
+        ([key, value]) => `    <wp:postmeta>
                 <wp:meta_key>${cdata(key)}</wp:meta_key>
                 <wp:meta_value>${cdata(value)}</wp:meta_value>
-                </wp:postmeta>`
-            )
-            .join("\n");
+                </wp:postmeta>`,
+      )
+      .join("\n");
 
-        const productItem = `  <item>
+    const productItem = `  <item>
                 <title>${escapeXml(product.title)}</title>
                 <link>${escapeXml(cfg.siteUrl)}/product/${escapeXml(product.handle)}/</link>
                 <pubDate>${pubDate}</pubDate>
                 <dc:creator>${cdata(author)}</dc:creator>
                 <content:encoded>${cdata(product.descriptionHtml ?? product.description ?? "")}</content:encoded>
                 <excerpt:encoded>${cdata("")}</excerpt:encoded>
-            ${categoryTag}${tagTags ? tagTags + "\n" : ""}    <category domain="product_type" nicename="${isVariable ? "variable" : "simple"
+            ${categoryTag}${tagTags ? tagTags + "\n" : ""}    <category domain="product_type" nicename="${
+              isVariable ? "variable" : "simple"
             }">${cdata(isVariable ? "variable" : "simple")}</category>
                 <wp:post_id>${postId}</wp:post_id>
                 <wp:post_date>${cdata(postDate)}</wp:post_date>
@@ -920,43 +936,43 @@ export function generateProductsWXR(
             ${productMetaXml}
             </item>`;
 
-        blocks.push(productItem, ...attachmentItems);
+    blocks.push(productItem, ...attachmentItems);
 
-        // ---- Variations (only for variable products) ----
-        if (isVariable) {
-            for (const variant of variants) {
-                const variationId = gidToId(variant.id);
-                const varMeta: [string, string][] = [
-                    ["_sku", variant.sku ?? ""],
-                    ["_regular_price", String(variant.compareAtPrice ?? variant.price)],
-                    ["_price", String(variant.price)],
-                    ["_stock", String(variant.inventoryQuantity ?? 0)],
-                    [
-                        "_stock_status",
-                        variant.availableForSale ? "instock" : "outofstock",
-                    ],
-                    ["_shopify_gid", variant.id],
-                ];
-                if (
-                    variant.compareAtPrice &&
-                    parseFloat(variant.compareAtPrice) > parseFloat(variant.price)
-                ) {
-                    varMeta.push(["_sale_price", String(variant.price)]);
-                }
-                (variant.selectedOptions ?? []).forEach((opt) => {
-                    varMeta.push([`attribute_${slugify(opt.name)}`, opt.value]);
-                });
+    // ---- Variations (only for variable products) ----
+    if (isVariable) {
+      for (const variant of variants) {
+        const variationId = gidToId(variant.id);
+        const varMeta: [string, string][] = [
+          ["_sku", variant.sku ?? ""],
+          ["_regular_price", String(variant.compareAtPrice ?? variant.price)],
+          ["_price", String(variant.price)],
+          ["_stock", String(variant.inventoryQuantity ?? 0)],
+          [
+            "_stock_status",
+            variant.availableForSale ? "instock" : "outofstock",
+          ],
+          ["_shopify_gid", variant.id],
+        ];
+        if (
+          variant.compareAtPrice &&
+          parseFloat(variant.compareAtPrice) > parseFloat(variant.price)
+        ) {
+          varMeta.push(["_sale_price", String(variant.price)]);
+        }
+        (variant.selectedOptions ?? []).forEach((opt) => {
+          varMeta.push([`attribute_${slugify(opt.name)}`, opt.value]);
+        });
 
-                const varMetaXml = varMeta
-                    .map(
-                        ([key, value]) => `    <wp:postmeta>
+        const varMetaXml = varMeta
+          .map(
+            ([key, value]) => `    <wp:postmeta>
                     <wp:meta_key>${cdata(key)}</wp:meta_key>
                     <wp:meta_value>${cdata(value)}</wp:meta_value>
-                    </wp:postmeta>`
-                    )
-                    .join("\n");
+                    </wp:postmeta>`,
+          )
+          .join("\n");
 
-                blocks.push(`  <item>
+        blocks.push(`  <item>
                     <title>${escapeXml(`${product.title} - ${variant.title}`)}</title>
                     <link>${escapeXml(cfg.siteUrl)}/?post_type=product_variation&amp;p=${variationId}</link>
                     <pubDate>${pubDate}</pubDate>
@@ -975,35 +991,38 @@ export function generateProductsWXR(
                     <wp:menu_order>0</wp:menu_order>
                 ${varMetaXml}
                 </item>`);
-            }
-        }
+      }
     }
+  }
 
-    return (
-        wxrHeader(cfg, "Shopify Products Export") +
-        blocks.join("\n") +
-        "\n" +
-        wxrFooter()
-    );
+  return (
+    wxrHeader(cfg, "Shopify Products Export") +
+    blocks.join("\n") +
+    "\n" +
+    wxrFooter()
+  );
 }
 
 export function generateCustomersWXR(
-    customers: ShopifyCustomer[],
-    cfg: WXRConfig
+  customers: ShopifyCustomer[],
+  cfg: WXRConfig,
 ): string {
-    const authorBlocks: string[] = [];
+  const authorBlocks: string[] = [];
 
-    for (const customer of customers) {
-        const userId = gidToId(customer.id);
-        const email = customer.email ?? `${customer.id.replace(/\D/g, "")}@example.com`;
-        const username = (customer.email ? customer.email.split("@")[0] : `customer_${userId}`)
-            .toLowerCase()
-            .replace(/[^a-z0-9_.-]/g, "");
-        const firstName = customer.firstName ?? "";
-        const lastName = customer.lastName ?? "";
-        const displayName = `${firstName} ${lastName}`.trim() || username;
+  for (const customer of customers) {
+    const userId = gidToId(customer.id);
+    const email =
+      customer.email ?? `${customer.id.replace(/\D/g, "")}@example.com`;
+    const username = (
+      customer.email ? customer.email.split("@")[0] : `customer_${userId}`
+    )
+      .toLowerCase()
+      .replace(/[^a-z0-9_.-]/g, "");
+    const firstName = customer.firstName ?? "";
+    const lastName = customer.lastName ?? "";
+    const displayName = `${firstName} ${lastName}`.trim() || username;
 
-        authorBlocks.push(`  <wp:author>
+    authorBlocks.push(`  <wp:author>
         <wp:author_id>${userId}</wp:author_id>
         <wp:author_login>${cdata(username)}</wp:author_login>
         <wp:author_email>${cdata(email)}</wp:author_email>
@@ -1011,12 +1030,12 @@ export function generateCustomersWXR(
         <wp:author_last_name>${cdata(lastName)}</wp:author_last_name>
         <wp:author_display_name>${cdata(displayName)}</wp:author_display_name>
     </wp:author>`);
-    }
+  }
 
-    return (
-        wxrHeader(cfg, "Shopify Customers Export") +
-        authorBlocks.join("\n") +
-        "\n" +
-        wxrFooter()
-    );
+  return (
+    wxrHeader(cfg, "Shopify Customers Export") +
+    authorBlocks.join("\n") +
+    "\n" +
+    wxrFooter()
+  );
 }

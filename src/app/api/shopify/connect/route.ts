@@ -1,37 +1,37 @@
 import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { pool, requireUser } from "@/lib";
+import { getShopifyConnectorUrl, pool, requireUser } from "@/lib";
 
 export async function GET(req: NextRequest) {
-    const { user, error } = await requireUser();
-    if (error) return error;
+  const { user, error } = await requireUser();
+  if (error) return error;
 
-    const shop = req.nextUrl.searchParams.get("shop");
+  const shop = req.nextUrl.searchParams.get("shop");
 
-    if (!shop) {
-        return NextResponse.json(
-            { message: "Shop domain is required" },
-            { status: 400 },
-        );
-    }
+  if (!shop) {
+    return NextResponse.json(
+      { message: "Shop domain is required" },
+      { status: 400 },
+    );
+  }
 
-    const normalizedShop = shop
-        .replace(/^https?:\/\//, "")
-        .replace(/\/$/, "")
-        .trim()
-        .toLowerCase();
+  const normalizedShop = shop
+    .replace(/^https?:\/\//, "")
+    .replace(/\/$/, "")
+    .trim()
+    .toLowerCase();
 
-    if (!normalizedShop.endsWith(".myshopify.com")) {
-        return NextResponse.json(
-            { message: "Invalid Shopify domain" },
-            { status: 400 },
-        );
-    }
+  if (!normalizedShop.endsWith(".myshopify.com")) {
+    return NextResponse.json(
+      { message: "Invalid Shopify domain" },
+      { status: 400 },
+    );
+  }
 
-    const connectionId = randomUUID();
+  const connectionId = randomUUID();
 
-    await pool.query(
-        `
+  await pool.query(
+    `
             INSERT INTO shopify_connections
             (
                 id,
@@ -58,19 +58,13 @@ export async function GET(req: NextRequest) {
             status = 'PENDING',
             updated_at = NOW()
         `,
-        [
-            user.id,
-            normalizedShop,
-            connectionId,
-        ],
-    );
+    [user.id, normalizedShop, connectionId],
+  );
 
-    const connectorUrl = new URL(
-        "https://shopify.migrationmaster.online/auth/start",
-    );
+  const connectorUrl = new URL("/auth/start", getShopifyConnectorUrl());
 
-    connectorUrl.searchParams.set("shop", normalizedShop);
-    connectorUrl.searchParams.set("connectionId", connectionId);
+  connectorUrl.searchParams.set("shop", normalizedShop);
+  connectorUrl.searchParams.set("connectionId", connectionId);
 
-    return NextResponse.redirect(connectorUrl);
+  return NextResponse.redirect(connectorUrl);
 }

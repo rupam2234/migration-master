@@ -9,7 +9,9 @@
     "db:cleanup": "node --env-file=.env scripts/cleanup-retention.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,mjs}\" \"scripts/**/*.{js,mjs}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,mjs}\" \"scripts/**/*.{js,mjs}\""
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
@@ -34,6 +36,7 @@
     "eslint": "^8",
     "eslint-config-next": "14.2",
     "postcss": "^8",
+    "prettier": "^3.9.9",
     "tailwindcss": "^3.4.1",
     "typescript": "^5"
   }

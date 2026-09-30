@@ -1,6 +1,6 @@
 declare module "*.mdx" {
-    import type { ComponentType } from "react";
+  import type { ComponentType } from "react";
 
-    const MDXComponent: ComponentType;
-    export default MDXComponent;
+  const MDXComponent: ComponentType;
+  export default MDXComponent;
 }

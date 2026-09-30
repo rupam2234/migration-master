@@ -378,7 +378,10 @@ export function CreditPurchaseModal({
                         onChange={(event) => {
                           const next = Number(event.target.value);
                           setSelectedCredits(
-                            Math.min(10000, Math.max(1, Number.isFinite(next) ? next : 1)),
+                            Math.min(
+                              10000,
+                              Math.max(1, Number.isFinite(next) ? next : 1),
+                            ),
                           );
                         }}
                         className="w-24 rounded-lg border border-blue-200 bg-white px-2 py-1 text-right text-lg font-bold tabular-nums text-blue-950 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
@@ -403,12 +406,6 @@ export function CreditPurchaseModal({
                     <span>1 credit</span>
                     <span>10,000 credits</span>
                   </div>
-                  {/* <div className="mt-5 flex items-center justify-between rounded-xl border border-blue-100 bg-white px-4 py-3">
-                    <span className="text-sm text-blue-800">Price</span>
-                    <span className="text-lg font-semibold text-blue-950">
-                      ${priceInfo.price.toFixed(2)}
-                    </span>
-                  </div> */}
                 </div>
               ) : (
                 <>
@@ -551,18 +548,21 @@ export function CreditPurchaseModal({
                   </span>
                 </div>
               </div>
-               {paymentStatusText && (
-                 <div
-                   role="status"
-                   aria-live="polite"
-                   className="mb-4 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800"
-                 >
-                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                   {paymentStatusText}
-                 </div>
-               )}
+              {paymentStatusText && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mb-4 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800"
+                >
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                  {paymentStatusText}
+                </div>
+              )}
 
-               {purchaseError && (
+              {purchaseError && (
                 <div
                   role="alert"
                   className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"

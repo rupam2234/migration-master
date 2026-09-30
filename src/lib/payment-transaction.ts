@@ -1,7 +1,11 @@
-import pool from './db';
-import { razorpay } from './razorpay';
-import { calculateCreditPrice } from './payment-system';
-import { releaseCouponReservation, reserveCoupon, type CouponQuote } from './coupon-service';
+import pool from "./db";
+import { razorpay } from "./razorpay";
+import { calculateCreditPrice } from "./payment-system";
+import {
+  releaseCouponReservation,
+  reserveCoupon,
+  type CouponQuote,
+} from "./coupon-service";
 
 // Create a pending local transaction, create the Razorpay order, then attach
 // its external ID. Neon HTTP queries are sessionless, so failure compensation
@@ -13,7 +17,8 @@ export async function createPaymentTransaction(
   couponQuote?: CouponQuote,
 ) {
   if (creditsRequested < 1) throw new Error("Minimum 1 credit required");
-  if (creditsRequested > 100000) throw new Error("Maximum 100,000 credits allowed per transaction");
+  if (creditsRequested > 100000)
+    throw new Error("Maximum 100,000 credits allowed per transaction");
   if (paymentMethod.provider !== "RAZORPAY") {
     throw new Error(`Unsupported payment provider: ${paymentMethod.provider}`);
   }
@@ -23,8 +28,12 @@ export async function createPaymentTransaction(
   const originalAmountUsd = pricing.totalUsd;
   const originalAmountInr = pricing.totalInr;
   const paymentAmount = couponQuote
-    ? paymentCurrency === "USD" ? couponQuote.totalUsd : couponQuote.totalInr
-    : paymentCurrency === "USD" ? originalAmountUsd : originalAmountInr;
+    ? paymentCurrency === "USD"
+      ? couponQuote.totalUsd
+      : couponQuote.totalInr
+    : paymentCurrency === "USD"
+      ? originalAmountUsd
+      : originalAmountInr;
   const discountAmountUsd = couponQuote?.discountUsd ?? 0;
   const discountAmountInr = couponQuote?.discountInr ?? 0;
   const isFree = couponQuote?.isFree ?? false;
@@ -68,7 +77,10 @@ export async function createPaymentTransaction(
         `UPDATE payment_transactions
          SET status = 'FAILED', failure_reason = $1, updated_at = NOW()
          WHERE id = $2 AND status = 'PENDING'`,
-        [error instanceof Error ? error.message : "Coupon reservation failed", transaction.id],
+        [
+          error instanceof Error ? error.message : "Coupon reservation failed",
+          transaction.id,
+        ],
       );
       throw error;
     }
@@ -104,9 +116,13 @@ export async function createPaymentTransaction(
               claimed.payment_provider, claimed.transaction_id, 'COMPLETED'
        FROM claimed JOIN credited ON credited.user_id = claimed.user_id
        RETURNING amount`,
-      [String(transaction.id), `Free credit purchase: ${creditsRequested} credits`],
+      [
+        String(transaction.id),
+        `Free credit purchase: ${creditsRequested} credits`,
+      ],
     );
-    if (!freeResult[0]) throw new Error("Free credit transaction could not be completed.");
+    if (!freeResult[0])
+      throw new Error("Free credit transaction could not be completed.");
     return {
       id: transaction.id,
       transactionId: null,
@@ -169,7 +185,12 @@ export async function createPaymentTransaction(
       `UPDATE payment_transactions
        SET status = 'FAILED', failure_reason = $1, updated_at = NOW()
        WHERE id = $2 AND status = 'PENDING'`,
-      [error instanceof Error ? error.message : "Razorpay order creation failed", transaction.id],
+      [
+        error instanceof Error
+          ? error.message
+          : "Razorpay order creation failed",
+        transaction.id,
+      ],
     );
     throw error;
   }

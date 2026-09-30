@@ -1,55 +1,60 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib';
-import { createPaymentTransaction } from '@/lib/payment-transaction';
-import { getAvailablePaymentMethods, getUserLocation } from '@/lib/payment-system';
-import { getUserCreditBalance } from '@/lib/payment-utils';
-import { getCouponQuote } from '@/lib/coupon-service';
+import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib";
+import { createPaymentTransaction } from "@/lib/payment-transaction";
+import {
+  getAvailablePaymentMethods,
+  getUserLocation,
+} from "@/lib/payment-system";
+import { getUserCreditBalance } from "@/lib/payment-utils";
+import { getCouponQuote } from "@/lib/coupon-service";
 
 export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
-    
+
     if (!user?.id) {
       return NextResponse.json(
-        { error: 'User not authenticated' },
-        { status: 401 }
+        { error: "User not authenticated" },
+        { status: 401 },
       );
     }
-    
+
     const { creditsRequested, paymentMethodId, couponCode } = await req.json();
-    
+
     // Validate input
     if (!creditsRequested || creditsRequested < 1) {
       return NextResponse.json(
-        { error: 'Valid credits amount is required' },
-        { status: 400 }
+        { error: "Valid credits amount is required" },
+        { status: 400 },
       );
     }
-    
+
     if (!paymentMethodId) {
       return NextResponse.json(
-        { error: 'Payment method is required' },
-        { status: 400 }
+        { error: "Payment method is required" },
+        { status: 400 },
       );
     }
-    
+
     // Calculate price based on your pricing structure
     // const priceInfo = calculatePrice(creditsRequested);
-    
+
     // Get user location
     const { isIndian } = await getUserLocation(user.id);
-    
+
     // Only Razorpay is currently available. Reject PayPal and any other
     // legacy payment method at the server boundary as well as hiding it in UI.
     const availableMethods = getAvailablePaymentMethods(isIndian);
-    const paymentMethod = availableMethods.find((method) => method.id === paymentMethodId);
+    const paymentMethod = availableMethods.find(
+      (method) => method.id === paymentMethodId,
+    );
     if (!paymentMethod) {
       return NextResponse.json(
         { error: "Invalid payment method" },
-        { status: 400 }
+        { status: 400 },
       );
     }
-    
+
     // Get current credit balance
     const currentCredits = await getUserCreditBalance(user.id);
     const couponQuote = couponCode
@@ -61,9 +66,9 @@ export async function POST(req: NextRequest) {
       user.id,
       creditsRequested,
       paymentMethod,
-      couponQuote
+      couponQuote,
     );
-    
+
     return NextResponse.json({
       success: true,
       transactionId: transaction.id,
@@ -80,14 +85,16 @@ export async function POST(req: NextRequest) {
       currency: transaction.currency,
       paymentMethod,
       currentBalance: currentCredits,
-      newBalance: currentCredits + creditsRequested
+      newBalance: currentCredits + creditsRequested,
     });
-    
   } catch (error) {
-    console.error('Credit purchase error:', error);
+    console.error("Credit purchase error:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to create payment' },
-      { status: 500 }
+      {
+        error:
+          error instanceof Error ? error.message : "Failed to create payment",
+      },
+      { status: 500 },
     );
   }
 }

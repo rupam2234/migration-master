@@ -10,7 +10,11 @@ import { cachedData } from "@/lib/cache";
 import { isShopifyProject } from "@/lib/dashboard-routes";
 import { cn } from "@/lib/utils";
 import { ArrowRight, FileTextIcon, RefreshCwIcon } from "lucide-react";
-import JobDetails, { JobIdChip, StatusPill, type ExportJob } from "./JobDetails";
+import JobDetails, {
+  JobIdChip,
+  StatusPill,
+  type ExportJob,
+} from "./JobDetails";
 
 const COLUMNS: { label: string; className?: string }[] = [
   { label: "Job" },
@@ -175,7 +179,10 @@ export default function ExportJobsPage() {
             disabled={refreshing}
             className="flex items-center gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <RefreshCwIcon size={14} className={refreshing ? "animate-spin" : ""} />
+            <RefreshCwIcon
+              size={14}
+              className={refreshing ? "animate-spin" : ""}
+            />
             {refreshing ? "Refreshing..." : "Refresh"}
           </button>
         </div>
@@ -258,4 +265,3 @@ export default function ExportJobsPage() {
     </div>
   );
 }
-

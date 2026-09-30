@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
-import { decompressArtifact, getJobPart, getPipelineJob } from "@/lib/export-pipeline";
+import {
+  decompressArtifact,
+  getJobPart,
+  getPipelineJob,
+} from "@/lib/export-pipeline";
 
 /**
  * Streams one generated artifact part (WXR part / CSV part) for download.
@@ -16,7 +20,10 @@ export async function GET(
   const partNumber = Number(params.part);
 
   if (!Number.isInteger(partNumber) || partNumber < 1) {
-    return NextResponse.json({ message: "Invalid part number" }, { status: 400 });
+    return NextResponse.json(
+      { message: "Invalid part number" },
+      { status: 400 },
+    );
   }
 
   try {

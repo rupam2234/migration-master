@@ -51,7 +51,7 @@ export async function POST() {
     console.error("Error creating estimator tables:", error);
     return NextResponse.json(
       { message: "Failed to create tables", error: (error as Error).message },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

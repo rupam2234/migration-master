@@ -4,8 +4,7 @@ import { getCurrentUser, type SessionUser } from "./auth";
 export type { SessionUser } from "./auth";
 
 export type AuthResult =
-    | { user: SessionUser; error: null }
-    | { user: null; error: NextResponse };
+  { user: SessionUser; error: null } | { user: null; error: NextResponse };
 
 /**
  * Session guard for API routes. Returns either the authenticated user or a
@@ -17,22 +16,19 @@ export type AuthResult =
  *   if (error) return error;
  */
 export async function requireUser(): Promise<AuthResult> {
-    const user = await getCurrentUser();
-    if (!user) {
-        return {
-            user: null,
-            error: NextResponse.json(
-                { message: "Unauthorized" },
-                { status: 401 },
-            ),
-        };
-    }
-    return { user, error: null };
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      user: null,
+      error: NextResponse.json({ message: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  return { user, error: null };
 }
 
 interface PageResult<T> {
-    items: T[];
-    totalPages: number;
+  items: T[];
+  totalPages: number;
 }
 
 /**
@@ -42,19 +38,19 @@ interface PageResult<T> {
  * Hard-capped at maxPages as an infinite-loop safety net.
  */
 export async function fetchAllPages<T>(
-    fetchPage: (page: number) => Promise<PageResult<T>>,
-    maxPages = 1000,
+  fetchPage: (page: number) => Promise<PageResult<T>>,
+  maxPages = 1000,
 ): Promise<T[]> {
-    const allItems: T[] = [];
-    let page = 1;
-    let totalPages = 1;
+  const allItems: T[] = [];
+  let page = 1;
+  let totalPages = 1;
 
-    do {
-        const { items, totalPages: reported } = await fetchPage(page);
-        allItems.push(...items);
-        totalPages = reported;
-        page++;
-    } while (page <= totalPages && page <= maxPages);
+  do {
+    const { items, totalPages: reported } = await fetchPage(page);
+    allItems.push(...items);
+    totalPages = reported;
+    page++;
+  } while (page <= totalPages && page <= maxPages);
 
-    return allItems;
+  return allItems;
 }

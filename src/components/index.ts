@@ -1,15 +1,15 @@
-export { default as Header } from "./theme/header"
-export { Logo } from "./theme/logo"
-export { NavigationMain } from "./theme/navigation"
-export { DashboardNavigation } from "./theme/dashboardNav"
-export type { NavItems } from "./theme/dashboardNav"
-export { SelectProject } from "./theme/projectSelector"
-export { GlobalLoader } from "./theme/loader"
-export { default as ToolTip } from "./theme/tooltip"
-export { default as Container } from "./theme/container"
-export { default as NavIcons } from "./theme/navicons"
-export { DashboardFooter } from "./theme/dashboardFooter"
-export { Footer } from "./theme/footer"
-export { emailTemplate } from "./emails/emailTemplate"
-export { default as ItemPreview } from "./theme/previewItems"
-export { ContactForm } from "./theme/contact"
+export { default as Header } from "./theme/header";
+export { Logo } from "./theme/logo";
+export { NavigationMain } from "./theme/navigation";
+export { DashboardNavigation } from "./theme/dashboardNav";
+export type { NavItems } from "./theme/dashboardNav";
+export { SelectProject } from "./theme/projectSelector";
+export { GlobalLoader } from "./theme/loader";
+export { default as ToolTip } from "./theme/tooltip";
+export { default as Container } from "./theme/container";
+export { default as NavIcons } from "./theme/navicons";
+export { DashboardFooter } from "./theme/dashboardFooter";
+export { Footer } from "./theme/footer";
+export { emailTemplate } from "./emails/emailTemplate";
+export { default as ItemPreview } from "./theme/previewItems";
+export { ContactForm } from "./theme/contact";

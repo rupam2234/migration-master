@@ -1,0 +1,688 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CheckIcon,
+  CircleDashedIcon,
+  LoaderIcon,
+  MapPinIcon,
+  PlayIcon,
+  SaveIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+
+type Location = { id: string; name: string };
+
+type Product = {
+  sourceId: string;
+  title?: string;
+  imageCount?: number;
+  variantCount?: number;
+  validation: { valid: boolean };
+};
+type Preflight = {
+  counts: { valid: number; invalid: number; warnings: number };
+  products?: Product[];
+};
+
+/**
+ * Sub-steps the connector records on every product, in order. The card reads
+ * these instead of guessing, so each row can only advance when the work behind
+ * it actually happened.
+ */
+const STAGE_ORDER = [
+  "PRODUCT",
+  "MEDIA",
+  "VARIANTS",
+  "COLLECTIONS",
+  "DONE",
+] as const;
+type Stage = (typeof STAGE_ORDER)[number];
+
+type JobItem = {
+  externalId: string;
+  status: string;
+  stage?: Stage | string | null;
+  imagesExpected?: number | null;
+  imagesAttached?: number | null;
+  shopifyId: string | null;
+  error: string | null;
+};
+type Job = {
+  id: string;
+  status: string;
+  processed: number;
+  totalItems: number;
+  succeeded: number;
+  updated?: number;
+  failed: number;
+  skipped?: number;
+  /** Written to Shopify, but the connector is still waiting on its images. */
+  verifying?: number;
+  error: string | null;
+  items?: JobItem[];
+};
+
+const RUNNING_STATES = ["QUEUED", "RUNNING"];
+
+/**
+ * The connector takes a bounded slice per call — several products, each with its
+ * images uploaded and attached — so a tick legitimately takes a few seconds. The
+ * gap between ticks is short enough that the card keeps moving, and `ticking`
+ * keeps it showing ongoing work during a wait instead of appearing frozen and
+ * then snapping to the end.
+ */
+const TICK_INTERVAL_MS = 1200;
+const MAX_TICKS = 600;
+
+/**
+ * Every step below maps to an event that really happened, never to a timer:
+ * the batch was accepted, a job exists, items are landing in Shopify, the job
+ * settled. Nothing is displayed before its underlying request resolves.
+ */
+type StepState = "pending" | "active" | "done" | "warning" | "failed";
+
+function Step({
+  state,
+  label,
+  meta,
+}: {
+  state: StepState;
+  label: string;
+  meta?: string;
+}) {
+  return (
+    <li className="flex items-center gap-2">
+      {state === "active" ? (
+        <LoaderIcon className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+      ) : state === "done" ? (
+        <CheckIcon className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+      ) : state === "warning" ? (
+        <TriangleAlertIcon className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+      ) : state === "failed" ? (
+        <TriangleAlertIcon className="h-3.5 w-3.5 shrink-0 text-red-600" />
+      ) : (
+        <CircleDashedIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/40" />
+      )}
+      <span
+        className={
+          state === "pending" ? "text-muted-foreground/50" : "text-foreground"
+        }
+      >
+        {label}
+      </span>
+      {meta ? (
+        <span className="ml-auto tabular-nums text-muted-foreground">
+          {meta}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+export function ShopifyDirectImportPanel({
+  projectName,
+  enabled,
+  selectedIds,
+}: {
+  projectName: string;
+  enabled: boolean;
+  selectedIds: string[];
+}) {
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [locationId, setLocationId] = useState("");
+  const [locationSaved, setLocationSaved] = useState(false);
+  const [preflight, setPreflight] = useState<Preflight | null>(null);
+  const [preflightBusy, setPreflightBusy] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  // True while a tick request is outstanding. A tick is a real unit of work, so
+  // the card has to show that it is waiting rather than looking idle.
+  const [ticking, setTicking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [locationsLoading, setLocationsLoading] = useState(false);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollGeneration = useRef(0);
+  const preflightGeneration = useRef(0);
+  // In-flight preflight requests, so a double-mounted effect (React StrictMode)
+  // or a double click shares one request instead of re-crawling the catalog.
+  const preflightInflight = useRef(new Map<string, Promise<void>>());
+
+  useEffect(() => {
+    pollGeneration.current += 1;
+    preflightGeneration.current += 1;
+    return () => {
+      if (pollTimer.current) clearTimeout(pollTimer.current);
+    };
+  }, [projectName]);
+
+  /**
+   * Runs the product check. `force` bypasses the server-side product cache —
+   * an explicit "Save & check products" click must never replay an hour-old
+   * answer, while background refreshes can reuse it.
+   *
+   * Concurrent calls for the same project share one in-flight request. React
+   * StrictMode double-invokes effects in development, and the server cache does
+   * not coalesce simultaneous misses, so without this a single page load crawled
+   * the whole WooCommerce store twice.
+   */
+  const loadPreflight = useCallback(
+    async (force = false) => {
+      const generation = preflightGeneration.current;
+      const key = `${projectName}:${force ? "refresh" : "cached"}`;
+      const existing = preflightInflight.current.get(key);
+      if (existing) {
+        await existing;
+        if (generation !== preflightGeneration.current) return;
+        return;
+      }
+      setPreflightBusy(true);
+      const request = (async () => {
+        const response = await fetch(
+          `/api/wordpress/migration/products/preflight${force ? "?refresh=1" : ""}`,
+          {
+            headers: { "x-projectName": projectName },
+            cache: "no-store",
+          },
+        );
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.message);
+        if (generation === preflightGeneration.current)
+          setPreflight(body as Preflight);
+      })();
+      preflightInflight.current.set(key, request);
+      try {
+        await request;
+      } catch (err) {
+        if (generation === preflightGeneration.current) {
+          setError(
+            err instanceof Error ? err.message : "Unable to check products",
+          );
+        }
+      } finally {
+        preflightInflight.current.delete(key);
+        if (generation === preflightGeneration.current) setPreflightBusy(false);
+      }
+    },
+    [projectName],
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    setLocationsLoading(true);
+    setError(null);
+    setLocationSaved(false);
+    fetch("/api/wordpress/migration/shopify/locations", {
+      headers: { "x-projectName": projectName },
+    })
+      .then((response) =>
+        response.json().then((body) => {
+          if (!response.ok) throw new Error(body.message);
+          setLocations(body.locations ?? []);
+          setLocationId(body.selectedLocationId ?? "");
+          setLocationSaved(Boolean(body.selectedLocationId));
+          // A location was already saved in an earlier visit: restore the
+          // completed check instead of making the merchant re-run it.
+          if (body.selectedLocationId) void loadPreflight();
+        }),
+      )
+      .catch((err) =>
+        setError(
+          err instanceof Error ? err.message : "Unable to load locations",
+        ),
+      )
+      .finally(() => setLocationsLoading(false));
+  }, [enabled, projectName, loadPreflight]);
+
+  const saveLocation = async () => {
+    if (!locationId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(
+        "/api/wordpress/migration/shopify/locations",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-projectName": projectName,
+          },
+          body: JSON.stringify({ locationId }),
+        },
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message);
+      setLocationSaved(true);
+      // Explicit user action → a genuinely fresh check, never a cached one.
+      await loadPreflight(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save location");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Drives every in-flight job forward by one slice and renders what really
+   * happened, so the card can advance a step at a time instead of waiting for a
+   * single long request that already holds the final outcome. A job is only left
+   * alone once the connector reports a terminal status.
+   */
+  const driveJobs = async (current: Job[], attempt = 0) => {
+    const active = current.filter((job) => RUNNING_STATES.includes(job.status));
+    if (active.length === 0) return;
+    const generation = pollGeneration.current;
+    if (attempt >= MAX_TICKS) {
+      setError(
+        "Import is taking longer than expected. Refresh to check the latest job status.",
+      );
+      return;
+    }
+    setTicking(true);
+    try {
+      // Tick failures are surfaced instead of being swallowed. A silently
+      // discarded error left the card showing the previous state, so a real
+      // connector failure looked like a stalled import.
+      const next = await Promise.all(
+        active.map(async (job) => {
+          try {
+            const response = await fetch(
+              `/api/wordpress/migration/products/import/${job.id}/tick`,
+              {
+                method: "POST",
+                headers: { "x-projectName": projectName },
+                cache: "no-store",
+              },
+            );
+            if (!response.ok) {
+              const body = await response.json().catch(() => null);
+              return {
+                job,
+                failure:
+                  body?.message ?? `Tick failed with HTTP ${response.status}`,
+              };
+            }
+            return {
+              job: ((await response.json()).job ?? job) as Job,
+              failure: null,
+            };
+          } catch (error) {
+            // Keep driving the other jobs: one unreachable batch must not strand
+            // the rest of the import.
+            return {
+              job,
+              failure:
+                error instanceof Error ? error.message : "Tick request failed",
+            };
+          }
+        }),
+      );
+      if (generation !== pollGeneration.current) return;
+      const failures = next
+        .map((entry) => entry.failure)
+        .filter((message): message is string => Boolean(message));
+      if (failures.length) setError(failures[0] as string);
+      const merged = current.map(
+        (job) =>
+          next.find((candidate) => candidate.job.id === job.id)?.job ?? job,
+      );
+      setJobs(merged);
+      setTicking(false);
+      if (merged.some((job) => RUNNING_STATES.includes(job.status))) {
+        pollTimer.current = setTimeout(
+          () => void driveJobs(merged, attempt + 1),
+          TICK_INTERVAL_MS,
+        );
+      } else {
+        // The batch settled: the "ready / blocked" summary no longer describes
+        // the catalog the merchant just pushed to Shopify, so refresh it against
+        // the source instead of leaving the pre-import numbers on screen.
+        // The cached read is enough here — this is a UI refresh, not the
+        // merchant asking for fresh validation.
+        void loadPreflight();
+      }
+    } catch {
+      setTicking(false);
+      if (generation === pollGeneration.current)
+        setError("Unable to refresh import status. Retrying shortly.");
+    }
+  };
+
+  const startImport = async () => {
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    pollGeneration.current += 1;
+    setError(null);
+    setJobs([]);
+    // Flip the first status pointer in the same tick as the click, so the card
+    // reacts instantly instead of waiting for the batch request to return.
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/wordpress/migration/products/import", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-projectName": projectName,
+        },
+        body: JSON.stringify({ productIds: selectedIds }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message);
+      const created = (body.jobs ?? []) as Job[];
+      setJobs(created);
+      if (Array.isArray(body.warnings) && body.warnings.length)
+        setError(String(body.warnings[0]));
+      if (created.some((job) => RUNNING_STATES.includes(job.status))) {
+        void driveJobs(created);
+      } else {
+        // Every product settled inside the submit request, so the "ready /
+        // blocked" numbers on screen no longer describe the Shopify catalog.
+        void loadPreflight(true);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const running = jobs.some((job) => RUNNING_STATES.includes(job.status));
+  const total = jobs.reduce((sum, job) => sum + job.totalItems, 0);
+  const processed = jobs.reduce((sum, job) => sum + job.processed, 0);
+  const succeeded = jobs.reduce((sum, job) => sum + job.succeeded, 0);
+  const updated = jobs.reduce((sum, job) => sum + (job.updated ?? 0), 0);
+  const skipped = jobs.reduce((sum, job) => sum + (job.skipped ?? 0), 0);
+  const verifying = jobs.reduce((sum, job) => sum + (job.verifying ?? 0), 0);
+  const failed = jobs.reduce((sum, job) => sum + job.failed, 0);
+  const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
+  const batchStarted = submitting || jobs.length > 0;
+  const finished = !submitting && !running && jobs.length > 0;
+
+  /**
+   * Real per-product outcomes reported by the connector, including the images
+   * Shopify actually accepted: a product that succeeded with a warning is a
+   * partial write (for example an image Shopify refused to download), and it is
+   * surfaced separately from a hard failure.
+   */
+  const allItems = jobs.flatMap((job) =>
+    (job.items ?? []).map((item) => ({ ...item, jobId: job.id })),
+  );
+  const failedItems = allItems.filter((item) => item.status === "FAILED");
+  const warnedItems = allItems.filter(
+    (item) => item.status === "SUCCEEDED" && Boolean(item.error),
+  );
+  const stageIndex = (item: JobItem) => {
+    const index = STAGE_ORDER.indexOf(String(item.stage ?? "") as Stage);
+    return index < 0 ? -1 : index;
+  };
+  const reached = (stage: Stage) =>
+    allItems.filter((item) => stageIndex(item) >= STAGE_ORDER.indexOf(stage))
+      .length;
+  const productsDone = allItems.filter((item) => stageIndex(item) >= 0).length;
+  const mediaDone = reached("MEDIA");
+  const expectedImages = allItems.reduce(
+    (sum, item) => sum + (item.imagesExpected ?? 0),
+    0,
+  );
+  const attachedImages = allItems.reduce(
+    (sum, item) => sum + (item.imagesAttached ?? 0),
+    0,
+  );
+  // Images the source holds for the current selection. This is the denominator
+  // for the "N/M images" progress readouts, which stay: they show what Shopify
+  // actually accepted once an import runs.
+  const sourceImages = (preflight?.products ?? [])
+    .filter((product) => selectedIds.includes(product.sourceId))
+    .reduce((sum, product) => sum + (product.imageCount ?? 0), 0);
+  const imageTarget = expectedImages > 0 ? expectedImages : sourceImages;
+  const titleFor = (sourceId: string) =>
+    preflight?.products?.find((product) => product.sourceId === sourceId)
+      ?.title || `Product ${sourceId}`;
+
+  if (!enabled)
+    return (
+      <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+        Connect Shopify before configuring direct product import.
+      </div>
+    );
+  const submitFailed = Boolean(error) && jobs.length === 0;
+  const stepPrepare: StepState = submitting
+    ? "active"
+    : jobs.length > 0
+      ? "done"
+      : submitFailed
+        ? "failed"
+        : "pending";
+  const stepQueue: StepState =
+    jobs.length === 0
+      ? "pending"
+      : processed > 0 || productsDone > 0 || finished || ticking
+        ? "done"
+        : "active";
+  // While a tick is outstanding the connector is creating the next products.
+  // Reporting "pending" until the response lands is what made the card look
+  // stuck and then jump straight to the end.
+  const stepCreate: StepState =
+    !batchStarted || (productsDone === 0 && !ticking)
+      ? "pending"
+      : productsDone < total
+        ? "active"
+        : "done";
+  const stepMedia: StepState =
+    !batchStarted || mediaDone === 0
+      ? "pending"
+      : mediaDone < total && !finished
+        ? "active"
+        : failed === 0
+          ? "done"
+          : succeeded + updated + skipped > 0
+            ? "warning"
+            : "failed";
+  const stepFinish: StepState = !finished
+    ? "pending"
+    : failed === 0
+      ? "done"
+      : succeeded + updated + skipped > 0
+        ? "warning"
+        : "failed";
+  const finishLabel = !finished
+    ? "Import finished"
+    : failed > 0
+      ? succeeded + updated + skipped > 0
+        ? "Finished with issues"
+        : "Import failed"
+      : "Import complete";
+  const firstWarning = warnedItems[0];
+  // A tick uploads the images of the products it is working on, so during a
+  // request the "attaching" row is the truthful description of what is running.
+  const workingLabel = submitting
+    ? "Queueing your products…"
+    : verifying > 0
+      ? `Waiting on Shopify to process ${verifying} image${verifying === 1 ? "" : "s"}…`
+      : ticking && productsDone >= total
+        ? "Verifying images on Shopify…"
+        : ticking
+          ? `Creating products ${Math.min(productsDone + 1, total)} of ${total}…`
+          : "Queued";
+  const checking = busy || preflightBusy;
+  const actionLabel = submitting
+    ? "Starting import..."
+    : busy
+      ? "Saving & checking..."
+      : preflightBusy
+        ? preflight
+          ? "Re-checking products..."
+          : "Checking products..."
+        : preflight
+          ? "Import ready products"
+          : "Save & check products";
+
+  return (
+    <section className="space-y-1">
+      <div className="flex items-center gap-2">
+        <MapPinIcon className="h-4 w-4 text-primary" />
+        <h2 className="text-sm font-semibold">Direct Shopify product import</h2>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Choose the Shopify inventory location where imported stock should be
+        counted, then validate and import your products.
+      </p>
+      {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
+      {locationsLoading ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Skeleton className="h-9 min-w-64" />
+          <Skeleton className="h-9 w-32" />
+        </div>
+      ) : (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <select
+            value={locationId}
+            onChange={(event) => {
+              setLocationId(event.target.value);
+              setLocationSaved(false);
+              // Discard any check still in flight: its answer describes the
+              // location the merchant just moved away from.
+              preflightGeneration.current += 1;
+              setPreflightBusy(false);
+              setPreflight(null);
+            }}
+            className="h-9 min-w-64 rounded-md border bg-background px-3 text-sm"
+          >
+            <option value="">Select a location</option>
+            {locations.map((location) => (
+              <option key={location.id} value={location.id}>
+                {location.name}
+              </option>
+            ))}
+          </select>
+          <Button
+            size="sm"
+            onClick={() => void (preflight ? startImport() : saveLocation())}
+            disabled={
+              checking ||
+              submitting ||
+              running ||
+              !locationId ||
+              (preflight ? !locationSaved || selectedIds.length === 0 : false)
+            }
+          >
+            {checking || submitting ? (
+              <LoaderIcon className="mr-2 h-3.5 w-3.5 animate-spin" />
+            ) : preflight ? (
+              <PlayIcon className="mr-2 h-3.5 w-3.5" />
+            ) : (
+              <SaveIcon className="mr-2 h-3.5 w-3.5" />
+            )}
+            {actionLabel}
+          </Button>
+        </div>
+      )}
+      {preflightBusy && !busy && (
+        <p
+          aria-live="polite"
+          className="my-3 flex items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          Reading every WooCommerce product and validating it against Shopify…
+        </p>
+      )}
+      {preflight && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <span>{preflight.counts.valid} ready</span>
+          <span>{preflight.counts.invalid} blocked</span>
+          <span>{selectedIds.length} selected</span>
+        </div>
+      )}
+      {batchStarted && (
+        <div aria-live="polite" className="mt-3 rounded-md border p-3">
+          <ul className="space-y-1.5 text-xs">
+            <Step
+              state={stepPrepare}
+              label="Preparing your product batch"
+              meta={`${selectedIds.length} selected`}
+            />
+            <Step
+              state={stepQueue}
+              label="Batch accepted by Shopify"
+              meta={stepQueue === "active" ? "starting" : undefined}
+            />
+            <Step
+              state={stepCreate}
+              label="Creating products in Shopify"
+              meta={total > 0 ? `${productsDone}/${total} products` : undefined}
+            />
+            <Step
+              state={stepMedia}
+              label="Attaching images, variants and collections"
+              meta={
+                imageTarget > 0
+                  ? `${attachedImages}/${imageTarget} images`
+                  : total > 0
+                    ? `${mediaDone}/${total} products`
+                    : undefined
+              }
+            />
+            <Step
+              state={stepFinish}
+              label={finishLabel}
+              meta={
+                finished && total > 0
+                  ? `${succeeded + updated + skipped}/${total}`
+                  : undefined
+              }
+            />
+          </ul>
+          <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={`h-full rounded-full transition-[width] duration-500 ease-out ${
+                failed > 0 ? "bg-amber-500" : "bg-primary"
+              }`}
+              style={{ width: `${finished ? 100 : percent}%` }}
+            />
+          </div>
+          {(submitting || ticking) && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <LoaderIcon className="h-3 w-3 animate-spin" />
+              {workingLabel}
+            </p>
+          )}
+          {(finished || processed > 0) && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {succeeded} created · {updated} already in Shopify · {skipped}{" "}
+              unchanged · {failed} failed
+              {imageTarget > 0
+                ? ` · ${attachedImages}/${imageTarget} images attached`
+                : ""}
+              {verifying > 0 ? ` · ${verifying} still processing` : ""}
+            </p>
+          )}
+          {failedItems.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-red-600">
+              {failedItems.slice(0, 3).map((item) => (
+                <li
+                  key={`${item.jobId}-${item.externalId}`}
+                  className="break-words"
+                >
+                  {titleFor(item.externalId)}: {item.error ?? "Import failed"}
+                </li>
+              ))}
+              {failedItems.length > 3 && (
+                <li className="text-muted-foreground">
+                  +{failedItems.length - 3} more failed
+                </li>
+              )}
+            </ul>
+          )}
+          {firstWarning && (
+            <p className="mt-2 break-words text-xs text-amber-700">
+              {warnedItems.length} product
+              {warnedItems.length === 1 ? "" : "s"} created with warnings —{" "}
+              {titleFor(firstWarning.externalId)}: {firstWarning.error}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

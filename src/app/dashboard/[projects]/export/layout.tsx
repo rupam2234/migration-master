@@ -6,9 +6,9 @@ export async function generateMetadata({
   params: { resources?: string };
 }): Promise<Metadata> {
   const resource = params.resources
-    ? params.resources.replaceAll("-", " ").replace(/\b\w/g, (char) =>
-        char.toUpperCase(),
-      )
+    ? params.resources
+        .replaceAll("-", " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase())
     : "Export";
 
   return {

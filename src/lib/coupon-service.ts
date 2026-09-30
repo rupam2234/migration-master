@@ -20,10 +20,19 @@ const MAX_COUPON_CODE_LENGTH = 64;
 const RESERVATION_MINUTES = 30;
 
 function normalizeCode(value: unknown): string {
-  return String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "");
 }
 
-function quoteFor(credits: number, code: string, couponId: number, discountPercent: number, expiresAt: string | null): CouponQuote {
+function quoteFor(
+  credits: number,
+  code: string,
+  couponId: number,
+  discountPercent: number,
+  expiresAt: string | null,
+): CouponQuote {
   const pricing = calculateCreditPrice(credits);
   const discountUsd = Math.round((pricing.totalUsd * discountPercent) / 100);
   const discountInr = Math.round((pricing.totalInr * discountPercent) / 100);
@@ -43,10 +52,16 @@ function quoteFor(credits: number, code: string, couponId: number, discountPerce
   };
 }
 
-export async function getCouponQuote(userId: string, credits: number, rawCode: unknown): Promise<CouponQuote> {
+export async function getCouponQuote(
+  userId: string,
+  credits: number,
+  rawCode: unknown,
+): Promise<CouponQuote> {
   const code = normalizeCode(rawCode);
-  if (!code || code.length > MAX_COUPON_CODE_LENGTH) throw new Error("Enter a valid discount code.");
-  if (!Number.isInteger(credits) || credits < 1 || credits > 100000) throw new Error("Invalid credit amount.");
+  if (!code || code.length > MAX_COUPON_CODE_LENGTH)
+    throw new Error("Enter a valid discount code.");
+  if (!Number.isInteger(credits) || credits < 1 || credits > 100000)
+    throw new Error("Invalid credit amount.");
 
   const rows = await pool.query(
     `SELECT c.id, c.code, c.discount_percent, c.minimum_credits,
@@ -70,11 +85,28 @@ export async function getCouponQuote(userId: string, credits: number, rawCode: u
   );
   const coupon = rows[0];
   if (!coupon) throw new Error("This discount code is invalid or expired.");
-  if (credits < coupon.minimum_credits) throw new Error(`This code requires at least ${coupon.minimum_credits} credits.`);
-  if (coupon.max_redemptions !== null && Number(coupon.total_redemptions) >= Number(coupon.max_redemptions)) throw new Error("This discount code has reached its usage limit.");
-  if (coupon.max_redemptions_per_user !== null && Number(coupon.user_redemptions) >= Number(coupon.max_redemptions_per_user)) throw new Error("You have reached the usage limit for this discount code.");
+  if (credits < coupon.minimum_credits)
+    throw new Error(
+      `This code requires at least ${coupon.minimum_credits} credits.`,
+    );
+  if (
+    coupon.max_redemptions !== null &&
+    Number(coupon.total_redemptions) >= Number(coupon.max_redemptions)
+  )
+    throw new Error("This discount code has reached its usage limit.");
+  if (
+    coupon.max_redemptions_per_user !== null &&
+    Number(coupon.user_redemptions) >= Number(coupon.max_redemptions_per_user)
+  )
+    throw new Error("You have reached the usage limit for this discount code.");
 
-  return quoteFor(credits, coupon.code, coupon.id, coupon.discount_percent, coupon.expires_at);
+  return quoteFor(
+    credits,
+    coupon.code,
+    coupon.id,
+    coupon.discount_percent,
+    coupon.expires_at,
+  );
 }
 
 export async function reserveCoupon(
@@ -102,12 +134,25 @@ export async function reserveCoupon(
      SELECT id, $3, $4, 'RESERVED', $5, $6, $7, $8, $9, NOW() + ($10 || ' minutes')::INTERVAL
      FROM eligible
      RETURNING id`,
-    [quote.code, quote.credits, userId, transactionId, quote.credits, quote.originalUsd, quote.originalInr, quote.discountUsd, quote.discountInr, RESERVATION_MINUTES],
+    [
+      quote.code,
+      quote.credits,
+      userId,
+      transactionId,
+      quote.credits,
+      quote.originalUsd,
+      quote.originalInr,
+      quote.discountUsd,
+      quote.discountInr,
+      RESERVATION_MINUTES,
+    ],
   );
   if (!result[0]) throw new Error("This discount code is no longer available.");
 }
 
-export async function releaseCouponReservation(transactionId: string): Promise<void> {
+export async function releaseCouponReservation(
+  transactionId: string,
+): Promise<void> {
   await pool.query(
     `UPDATE credit_coupon_redemptions
      SET status = 'CANCELLED', cancelled_at = NOW()
@@ -116,7 +161,9 @@ export async function releaseCouponReservation(transactionId: string): Promise<v
   );
 }
 
-export async function completeCouponReservation(transactionId: string): Promise<void> {
+export async function completeCouponReservation(
+  transactionId: string,
+): Promise<void> {
   await pool.query(
     `UPDATE credit_coupon_redemptions
      SET status = 'COMPLETED', completed_at = NOW()

@@ -17,15 +17,15 @@ export function EstimateStrip({
   partial,
   onRefresh,
 }: {
-  totalCredits: number | null
+  totalCredits: number | null;
   /** No snapshot on screen yet (cards are skeletoning). */
-  loading: boolean
+  loading: boolean;
   /** The server is still counting the store in the background. */
-  refreshing: boolean
-  stale: boolean
+  refreshing: boolean;
+  stale: boolean;
   /** At least one resource could not be counted up front. */
-  partial: boolean
-  onRefresh: () => void
+  partial: boolean;
+  onRefresh: () => void;
 }) {
   const busy = loading || refreshing;
 
@@ -52,8 +52,8 @@ export function EstimateStrip({
     totalCredits === null
       ? null
       : partial
-      ? "Some resources can't be counted up front (images are confirmed when you pick them) — the exact total is confirmed before payment."
-      : "1 credit = 1 item • Images over 3,000 count as multiple items";
+        ? "Some resources can't be counted up front (images are confirmed when you pick them) — the exact total is confirmed before payment."
+        : "1 credit = 1 item • Images over 3,000 count as multiple items";
 
   return (
     <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-white/50 backdrop-blur-sm px-4 py-3 shadow-sm">
@@ -78,8 +78,8 @@ export function EstimateStrip({
           busy
             ? "bg-muted text-muted-foreground cursor-not-allowed"
             : stale
-            ? "bg-primary/10 text-primary hover:bg-primary/20"
-            : "bg-green-50 text-green-700 hover:bg-green-100"
+              ? "bg-primary/10 text-primary hover:bg-primary/20"
+              : "bg-green-50 text-green-700 hover:bg-green-100"
         }`}
       >
         <RefreshCwIcon size={12} className={busy ? "animate-spin" : ""} />

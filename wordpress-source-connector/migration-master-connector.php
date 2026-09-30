@@ -405,6 +405,27 @@ function mmc_handle_disconnect() {
 function mmc_register_routes() {
     register_rest_route(
         MMC_REST_NAMESPACE,
+        '/capabilities',
+        array(
+            'methods' => 'GET',
+            'callback' => 'mmc_rest_capabilities',
+            'permission_callback' => 'mmc_rest_permission_check',
+        )
+    );
+
+    register_rest_route(
+        MMC_REST_NAMESPACE,
+        '/url-inventory',
+        array(
+            'methods' => 'GET',
+            'callback' => 'mmc_rest_url_inventory',
+            'permission_callback' => 'mmc_rest_permission_check',
+        )
+    );
+
+
+    register_rest_route(
+        MMC_REST_NAMESPACE,
         '/ping',
         array(
             'methods' => 'GET',
@@ -495,6 +516,101 @@ function mmc_rest_ping() {
             'project_name' => $settings['project_name'],
         ),
     ));
+}
+
+function mmc_rest_capabilities() {
+    $woocommerce_active = class_exists('WooCommerce');
+    $features = array(
+        'posts' => true,
+        'pages' => true,
+        'media' => true,
+        'categories' => true,
+        'products' => $woocommerce_active,
+        'variations' => $woocommerce_active,
+        'productImages' => $woocommerce_active,
+        'seo' => true,
+        'orders' => false,
+        'customers' => false,
+        'coupons' => false,
+    );
+
+    return rest_ensure_response(array(
+        'pluginVersion' => MMC_VERSION,
+        'wordpressVersion' => get_bloginfo('version'),
+        'phpVersion' => PHP_VERSION,
+        'woocommerce' => array(
+            'active' => $woocommerce_active,
+            'version' => $woocommerce_active && defined('WC_VERSION') ? WC_VERSION : null,
+        ),
+        'features' => $features,
+        'seoPlugins' => array(
+            'yoast' => defined('WPSEO_VERSION'),
+            'rankMath' => defined('RANK_MATH_VERSION'),
+            'allInOneSeo' => defined('AIOSEO_VERSION'),
+        ),
+    ));
+}
+
+function mmc_rest_url_inventory(WP_REST_Request $request) {
+    $resource = sanitize_key($request->get_param('resource') ?: 'posts');
+    $allowed = array('posts', 'pages', 'media', 'categories');
+    if (!in_array($resource, $allowed, true)) {
+        return new WP_Error('mmc_invalid_resource', 'Unsupported URL inventory resource.', array('status' => 400));
+    }
+
+    $page = max(1, absint($request->get_param('page') ?: 1));
+    $per_page = min(200, max(1, absint($request->get_param('per_page') ?: 100)));
+
+    if ($resource === 'media') {
+        $request->set_param('page', $page);
+        $request->set_param('per_page', $per_page);
+        $response = mmc_rest_media($request);
+        $payload = $response->get_data();
+        $items = array_map('mmc_format_url_inventory_item', $payload['items'] ?: array());
+    } elseif ($resource === 'categories') {
+        $request->set_param('page', $page);
+        $request->set_param('per_page', $per_page);
+        $request->set_param('taxonomy', 'category');
+        $response = mmc_rest_terms($request);
+        $payload = $response->get_data();
+        $items = array();
+        foreach (($payload['items'] ?: array()) as $term) {
+            $items[] = array(
+                'sourceId' => (string) $term['id'],
+                'resource' => 'categories',
+                'url' => get_term_link($term['id'], 'category'),
+                'path' => get_term_link($term['id'], 'category'),
+                'slug' => $term['slug'],
+                'modifiedAt' => null,
+            );
+        }
+    } else {
+        $request->set_param('page', $page);
+        $request->set_param('per_page', $per_page);
+        $request->set_param('post_type', $resource === 'posts' ? 'post' : 'page');
+        $response = mmc_rest_posts($request);
+        $payload = $response->get_data();
+        $items = array_map('mmc_format_url_inventory_item', $payload['items'] ?: array());
+    }
+
+    return rest_ensure_response(array(
+        'items' => $items,
+        'pagination' => $payload['pagination'] ?? array('page' => $page, 'per_page' => $per_page, 'total_pages' => 1),
+    ));
+}
+
+function mmc_format_url_inventory_item($item) {
+    $url = !empty($item['permalink']) ? $item['permalink'] : (!empty($item['url']) ? $item['url'] : '');
+    $path = $url ? wp_parse_url($url, PHP_URL_PATH) : '';
+
+    return array(
+        'sourceId' => (string) ($item['id'] ?? ''),
+        'resource' => !empty($item['type']) ? $item['type'] : 'media',
+        'url' => $url,
+        'path' => is_string($path) ? untrailingslashit($path) : '',
+        'slug' => (string) ($item['slug'] ?? ''),
+        'modifiedAt' => $item['modified_gmt'] ?? null,
+    );
 }
 
 function mmc_rest_site_info() {

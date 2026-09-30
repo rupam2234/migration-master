@@ -29,7 +29,9 @@ export async function GET(
   } catch (err: unknown) {
     console.error("Export job detail error:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load export job" },
+      {
+        error: err instanceof Error ? err.message : "Failed to load export job",
+      },
       { status: 500 },
     );
   }

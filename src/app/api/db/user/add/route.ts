@@ -9,25 +9,32 @@ interface Props {
 }
 
 export async function POST(request: Request) {
-  const { name, total_migrations = 0, email, password }: Props = await request.json();
+  const {
+    name,
+    total_migrations = 0,
+    email,
+    password,
+  }: Props = await request.json();
 
   if (!name || !email || !password) {
-    return Response.json({ message: "Bad request" }, { status: 400 })
+    return Response.json({ message: "Bad request" }, { status: 400 });
   }
 
   try {
-
     const passwordHash = await hashPassword(password);
 
     const result = await pool.query(
       `INSERT INTO users (name, total_migrations, email, password_hash)
              VALUES ($1, COALESCE($2, 0), $3, $4)
              RETURNING id, name, total_migrations, email`,
-      [name, total_migrations, email, passwordHash]
+      [name, total_migrations, email, passwordHash],
     );
 
     // on success we send an email
-    const baseAddress = process.env.NODE_ENV === "development" ? "http://localhost:3000" : "https://migrationmaster.online"
+    const baseAddress =
+      process.env.NODE_ENV === "development"
+        ? "http://localhost:3000"
+        : "https://migrationmaster.online";
     const html = emailTemplate({
       title: "Your Migration Master account is ready",
       content: `
@@ -90,26 +97,27 @@ export async function POST(request: Request) {
 
     // Separate heads-up to your personal inbox — its own independent send,
     // not a CC/BCC on the welcome email above, and unrelated to it in content.
-    await resend.emails.send({
-      from: "Migration Master <notifications@migrationmaster.online>",
-      to: ["rupam.krishna999@gmail.com"],
-      subject: `New signup: ${name}`,
-      text: [
-        `Name: ${name}`,
-        `Email: ${email}`,
-      ].join("\n"),
-    }).catch((err) => {
-      console.error("Signup notification email failed:", err);
-    });
+    await resend.emails
+      .send({
+        from: "Migration Master <notifications@migrationmaster.online>",
+        to: ["rupam.krishna999@gmail.com"],
+        subject: `New signup: ${name}`,
+        text: [`Name: ${name}`, `Email: ${email}`].join("\n"),
+      })
+      .catch((err) => {
+        console.error("Signup notification email failed:", err);
+      });
 
     return Response.json(result, { status: 201 });
-
   } catch (error: any) {
     if (error.code === "23505") {
       return Response.json({ error: "Duplicate entry" }, { status: 409 });
     }
     if (error.code === "23502") {
-      return Response.json({ error: "Missing required field" }, { status: 400 });
+      return Response.json(
+        { error: "Missing required field" },
+        { status: 400 },
+      );
     }
 
     return Response.json({ error: "Failed to create user" }, { status: 500 });

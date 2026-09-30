@@ -1,5 +1,10 @@
 import { createHash } from "crypto";
-import { pool, refreshShopifyAccessToken, requireUser, ShopifyResources, } from "@/lib";
+import {
+  pool,
+  refreshShopifyAccessToken,
+  requireUser,
+  ShopifyResources,
+} from "@/lib";
 import { unstable_cache } from "next/cache";
 import type { ShopifyCoupon } from "@/lib/wxr_generator";
 import { NextRequest, NextResponse } from "next/server";
@@ -428,7 +433,6 @@ const QUERY_MAP: Record<ShopifyResources, string> = {
         }
       }
     `,
-
 };
 
 type DiscountNodeRecord = {
@@ -439,9 +443,14 @@ type DiscountNodeRecord = {
   };
 };
 
-function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoupon[] {
+function normalizeCouponsFromDiscountNode(
+  node: DiscountNodeRecord,
+): ShopifyCoupon[] {
   const discount = node.discount;
-  const codes = discount.codes?.nodes?.map((entry: { code?: string }) => entry.code?.trim()).filter(Boolean) ?? [];
+  const codes =
+    discount.codes?.nodes
+      ?.map((entry: { code?: string }) => entry.code?.trim())
+      .filter(Boolean) ?? [];
 
   if (codes.length === 0) {
     return [];
@@ -475,9 +484,17 @@ function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoup
     const items = discount.customerGets?.items;
     const minimumRequirement = discount.minimumRequirement;
 
-    const productIds = items?.products?.nodes?.map((product: { id: string }) => product.id) ?? [];
-    const variantProductIds = items?.productVariants?.nodes?.map((variant: { product?: { id?: string } }) => variant.product?.id).filter(Boolean) ?? [];
-    const collectionNames = items?.collections?.nodes?.map((collection: { title?: string }) => collection.title).filter(Boolean) ?? [];
+    const productIds =
+      items?.products?.nodes?.map((product: { id: string }) => product.id) ??
+      [];
+    const variantProductIds =
+      items?.productVariants?.nodes
+        ?.map((variant: { product?: { id?: string } }) => variant.product?.id)
+        .filter(Boolean) ?? [];
+    const collectionNames =
+      items?.collections?.nodes
+        ?.map((collection: { title?: string }) => collection.title)
+        .filter(Boolean) ?? [];
     const minimumKind =
       minimumRequirement?.__typename === "DiscountMinimumQuantity"
         ? "quantity"
@@ -509,11 +526,15 @@ function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoup
     const notes: string[] = [];
 
     if (collectionNames.length > 0) {
-      notes.push(`Shopify collection restrictions were detected: ${collectionNames.join(", ")}`);
+      notes.push(
+        `Shopify collection restrictions were detected: ${collectionNames.join(", ")}`,
+      );
     }
 
     if (minimumKind === "quantity") {
-      notes.push("Shopify minimum quantity rules cannot be mapped directly to WooCommerce coupons.");
+      notes.push(
+        "Shopify minimum quantity rules cannot be mapped directly to WooCommerce coupons.",
+      );
     }
 
     return codes.map((code: string) => ({
@@ -528,16 +549,22 @@ function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoup
       minimumRequirement:
         minimumKind === "subtotal"
           ? {
-            type: minimumKind,
-            value: Number(minimumRequirement.greaterThanOrEqualToSubtotal?.amount ?? 0),
-            currencyCode: minimumRequirement.greaterThanOrEqualToSubtotal?.currencyCode ?? null,
-          }
+              type: minimumKind,
+              value: Number(
+                minimumRequirement.greaterThanOrEqualToSubtotal?.amount ?? 0,
+              ),
+              currencyCode:
+                minimumRequirement.greaterThanOrEqualToSubtotal?.currencyCode ??
+                null,
+            }
           : minimumKind === "quantity"
             ? {
-              type: minimumKind,
-              value: Number(minimumRequirement.greaterThanOrEqualToQuantity ?? 0),
-              currencyCode: null,
-            }
+                type: minimumKind,
+                value: Number(
+                  minimumRequirement.greaterThanOrEqualToQuantity ?? 0,
+                ),
+                currencyCode: null,
+              }
             : null,
       notes,
       supported,
@@ -555,14 +582,22 @@ function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoup
 
     const notes: string[] = [];
     if (minimumKind === "quantity") {
-      notes.push("Shopify minimum quantity rules cannot be mapped directly to WooCommerce coupons.");
+      notes.push(
+        "Shopify minimum quantity rules cannot be mapped directly to WooCommerce coupons.",
+      );
     }
     const supported =
       minimumKind !== "quantity" &&
-      (!discount.destinationSelection?.__typename || discount.destinationSelection.__typename === "DiscountCountryAll");
+      (!discount.destinationSelection?.__typename ||
+        discount.destinationSelection.__typename === "DiscountCountryAll");
 
-    if (discount.destinationSelection?.__typename && discount.destinationSelection.__typename !== "DiscountCountryAll") {
-      notes.push("Shipping destination restrictions were detected and will be preserved as a note only.");
+    if (
+      discount.destinationSelection?.__typename &&
+      discount.destinationSelection.__typename !== "DiscountCountryAll"
+    ) {
+      notes.push(
+        "Shipping destination restrictions were detected and will be preserved as a note only.",
+      );
     }
 
     return codes.map((code: string) => ({
@@ -577,16 +612,22 @@ function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoup
       minimumRequirement:
         minimumKind === "subtotal"
           ? {
-            type: minimumKind,
-            value: Number(minimumRequirement.greaterThanOrEqualToSubtotal?.amount ?? 0),
-            currencyCode: minimumRequirement.greaterThanOrEqualToSubtotal?.currencyCode ?? null,
-          }
+              type: minimumKind,
+              value: Number(
+                minimumRequirement.greaterThanOrEqualToSubtotal?.amount ?? 0,
+              ),
+              currencyCode:
+                minimumRequirement.greaterThanOrEqualToSubtotal?.currencyCode ??
+                null,
+            }
           : minimumKind === "quantity"
             ? {
-              type: minimumKind,
-              value: Number(minimumRequirement.greaterThanOrEqualToQuantity ?? 0),
-              currencyCode: null,
-            }
+                type: minimumKind,
+                value: Number(
+                  minimumRequirement.greaterThanOrEqualToQuantity ?? 0,
+                ),
+                currencyCode: null,
+              }
             : null,
       notes,
       supported,
@@ -609,11 +650,11 @@ function normalizeCouponsFromDiscountNode(node: DiscountNodeRecord): ShopifyCoup
 }
 
 type Props = {
-  shopDomain: string,
-  accessToken: string,
-  query: string,
-  variables: Record<string, unknown>
-}
+  shopDomain: string;
+  accessToken: string;
+  query: string;
+  variables: Record<string, unknown>;
+};
 
 async function shopifyGraphQL({
   accessToken,
@@ -653,8 +694,7 @@ async function shopifyGraphQL({
         const errorBody = await res.text();
 
         throw new Error(
-          errorBody ||
-          `Shopify request failed with status ${res.status}`,
+          errorBody || `Shopify request failed with status ${res.status}`,
         );
       }
 
@@ -699,7 +739,7 @@ async function fetchAllResources(
   resources: ShopifyResources,
   shopDomain: string,
   accessToken: string,
-  blogId?: string
+  blogId?: string,
 ) {
   const allNodes: any[] = [];
 
@@ -719,16 +759,14 @@ async function fetchAllResources(
         throw new Error("blogId is required");
       }
 
-      json = await shopifyGraphQL(
-        {
-          accessToken: accessToken,
-          query: QUERY_MAP.single_article,
-          variables: {
-            id: blogId,
-          },
-          shopDomain: shopDomain
-        }
-      );
+      json = await shopifyGraphQL({
+        accessToken: accessToken,
+        query: QUERY_MAP.single_article,
+        variables: {
+          id: blogId,
+        },
+        shopDomain: shopDomain,
+      });
 
       const article = json.data?.article;
 
@@ -742,13 +780,14 @@ async function fetchAllResources(
 
       return allNodes;
     } else if (resources === "articles") {
-      json = await shopifyGraphQL(
-        {
-          accessToken: accessToken, query: QUERY_MAP.articles, shopDomain: shopDomain, variables: {
-            cursor,
-          }
-        }
-      );
+      json = await shopifyGraphQL({
+        accessToken: accessToken,
+        query: QUERY_MAP.articles,
+        shopDomain: shopDomain,
+        variables: {
+          cursor,
+        },
+      });
 
       edges = json.data.articles.edges;
       pageInfo = json.data.articles.pageInfo;
@@ -790,7 +829,7 @@ async function fetchAllResources(
         variables: { cursor },
       });
 
-      edges = json.data.files.edges;       // ← "files", not "images"
+      edges = json.data.files.edges; // ← "files", not "images"
       pageInfo = json.data.files.pageInfo;
 
       for (const edge of edges) {
@@ -812,11 +851,13 @@ async function fetchAllResources(
       }
     } else {
       json = await shopifyGraphQL({
-        accessToken: accessToken, query: QUERY_MAP[resources], shopDomain: shopDomain, variables: {
+        accessToken: accessToken,
+        query: QUERY_MAP[resources],
+        shopDomain: shopDomain,
+        variables: {
           cursor,
-        }
-      }
-      );
+        },
+      });
 
       edges = json.data[resources].edges;
       pageInfo = json.data[resources].pageInfo;
@@ -837,7 +878,7 @@ async function fetchAllResources(
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { resources: ShopifyResources } } // path params shopify/[resources]/route.ts
+  { params }: { params: { resources: ShopifyResources } }, // path params shopify/[resources]/route.ts
 ) {
   const { resources } = params;
 
@@ -849,7 +890,10 @@ export async function GET(
   const blogId = req.nextUrl.searchParams.get("blogId");
 
   if (!shopDomain) {
-    return NextResponse.json({ message: "Missing shop parameter" }, { status: 400 });
+    return NextResponse.json(
+      { message: "Missing shop parameter" },
+      { status: 400 },
+    );
   }
 
   try {
@@ -869,23 +913,19 @@ export async function GET(
           ON sc.shop_domain = s.shop
         WHERE s.shop = $1
       `,
-      [shopDomain]
+      [shopDomain],
     );
-
 
     const credential = result[0];
 
     if (!credential) {
-      return NextResponse.json(
-        { message: "Shop not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ message: "Shop not found" }, { status: 404 });
     }
 
     if (credential.status !== "CONNECTED") {
       return NextResponse.json(
         { message: "Shopify connection is not active" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -931,11 +971,14 @@ export async function GET(
       resources,
       shopDomain,
       accessToken,
-      normalizedBlogId
+      normalizedBlogId,
     );
 
     return NextResponse.json(allNodes);
   } catch (error: any) {
-    return NextResponse.json({ message: "Something went wrong" }, { status: 500 });
+    return NextResponse.json(
+      { message: "Something went wrong" },
+      { status: 500 },
+    );
   }
 }

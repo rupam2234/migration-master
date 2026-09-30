@@ -3,7 +3,11 @@ import { blogPostsCsv, categoriesCsv } from "./posts";
 import { productsCsv } from "./products";
 
 export { blogPostsCsv, categoriesCsv, productsCsv };
-export { metafieldColumns, collectMetafieldHeaders, seoColumns } from "./metafields";
+export {
+  metafieldColumns,
+  collectMetafieldHeaders,
+  seoColumns,
+} from "./metafields";
 export { csvCell, toCsv, toHandle, toTagList, stripHtml } from "./csv-utils";
 
 /**

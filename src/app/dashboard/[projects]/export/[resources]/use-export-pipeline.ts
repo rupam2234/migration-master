@@ -23,7 +23,6 @@ export type UseExportPipelineArgs = {
   search: string;
 };
 
-
 export function useExportPipeline({
   activeProject,
   resourceKey,
@@ -71,7 +70,10 @@ export function useExportPipeline({
     setPipeline({
       phase: snapshotId ? "processing" : "uploading",
       uploaded: 0,
-      totalBatches: Math.max(1, Math.ceil(exportIds.length / PIPELINE_BATCH_SIZE)),
+      totalBatches: Math.max(
+        1,
+        Math.ceil(exportIds.length / PIPELINE_BATCH_SIZE),
+      ),
       processed: 0,
       error: null,
     });
@@ -102,7 +104,8 @@ export function useExportPipeline({
       if (!createRes.ok) {
         const err = await createRes.json().catch(() => null);
         throw new Error(
-          err?.message ?? "We couldn’t start your export. Please try again in a moment.",
+          err?.message ??
+            "We couldn’t start your export. Please try again in a moment.",
         );
       }
 

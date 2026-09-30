@@ -61,16 +61,29 @@ const COLUMN_ALIASES: Record<string, string> = {
   DateModified: "date_modified",
 };
 
-export function getDisplayColumns(records: any[], resourceKey: string): string[] {
+export function getDisplayColumns(
+  records: any[],
+  resourceKey: string,
+): string[] {
   const keys = Array.from(
     new Set(records.flatMap((record) => Object.keys(record as object))),
   );
   const canonical = new Map(
     keys.map((key) => [COLUMN_ALIASES[key] ?? key, key]),
   );
-  const priority = resourceKey === "PRODUCTS"
-    ? PRODUCT_COLUMN_PRIORITY
-    : ["id", "name", "title", "slug", "handle", "status", "updated_at", "date_modified"];
+  const priority =
+    resourceKey === "PRODUCTS"
+      ? PRODUCT_COLUMN_PRIORITY
+      : [
+          "id",
+          "name",
+          "title",
+          "slug",
+          "handle",
+          "status",
+          "updated_at",
+          "date_modified",
+        ];
 
   const selected: string[] = [];
   for (const key of priority) {
@@ -83,7 +96,6 @@ export function getDisplayColumns(records: any[], resourceKey: string): string[]
   }
   return selected.slice(0, MAX_TABLE_COLUMNS);
 }
-
 
 export type PipelineState = {
   phase: "idle" | "uploading" | "processing" | "downloading" | "error";

@@ -206,7 +206,9 @@ export function RecordsPanel(props: RecordsPanelProps) {
                   </div>
 
                   {columns.map((col) => {
-                    const raw = formatCell((row as Record<string, unknown>)[col]);
+                    const raw = formatCell(
+                      (row as Record<string, unknown>)[col],
+                    );
                     return (
                       <div
                         key={col}

@@ -1,0 +1,239 @@
+import { createHmac } from "node:crypto";
+
+/**
+ * Server-to-server client for the standalone Shopify connector.
+ *
+ * The connector is deployed separately from Migration Master. The only shared
+ * credential is the per-connection channelSecret stored in Neon; it is never
+ * exposed to the browser.
+ */
+const DEFAULT_CONNECTOR_URL = "https://shopify.migrationmaster.online";
+
+export type ShopifyConnectorStatus = {
+  connectionId: string;
+  shopDomain: string;
+  channelStatus: string;
+  readyForImports: boolean;
+  shopifyTokenState: "ACTIVE" | "EXPIRED" | "REFRESHABLE" | "MISSING";
+  sessionValid: boolean;
+  session: {
+    isOnline: boolean;
+    scope: string | null;
+    expiresAt: string | null;
+  } | null;
+  serverTimeUtc: string;
+};
+
+export function getShopifyConnectorUrl(): string {
+  return (process.env.SHOPIFY_CONNECTOR_URL ?? DEFAULT_CONNECTOR_URL).replace(
+    /\/$/,
+    "",
+  );
+}
+
+type SignedRequestOptions = {
+  method?: "GET" | "POST";
+  body?: unknown;
+  timeoutMs?: number;
+};
+
+function connectorError(status: number, body: unknown): Error {
+  const message =
+    body && typeof body === "object" && "error" in body
+      ? (body as { error?: { message?: string } }).error?.message
+      : undefined;
+  return new Error(message ?? `Shopify connector returned HTTP ${status}`);
+}
+
+/** One signed request contract for all SaaS → connector calls. */
+export async function callShopifyConnector<T>(input: {
+  connectionId: string;
+  channelSecret: string;
+  path: string;
+  options?: SignedRequestOptions;
+}): Promise<T> {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const rawBody =
+    input.options?.body === undefined ? "" : JSON.stringify(input.options.body);
+  const signature = createHmac("sha256", input.channelSecret)
+    .update(`${rawBody}.${timestamp}.${input.connectionId}`)
+    .digest("hex");
+  const url = `${getShopifyConnectorUrl()}${input.path}`;
+  const response = await fetch(url, {
+    method: input.options?.method ?? (rawBody ? "POST" : "GET"),
+    ...(rawBody ? { body: rawBody } : {}),
+    headers: {
+      Accept: "application/json",
+      ...(rawBody ? { "Content-Type": "application/json" } : {}),
+      "X-MM-Connection-Id": input.connectionId,
+      "X-MM-Timestamp": timestamp,
+      "X-MM-Signature": signature,
+    },
+    cache: "no-store",
+    signal: AbortSignal.timeout(input.options?.timeoutMs ?? 20_000),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw connectorError(response.status, body);
+  return body as T;
+}
+
+export type ShopifyLocation = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  address: string[] | null;
+};
+
+export async function listShopifyLocations(input: {
+  connectionId: string;
+  channelSecret: string;
+}) {
+  const locations: ShopifyLocation[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < 10; page += 1) {
+    const url = new URL(`${getShopifyConnectorUrl()}/api/mm/v1/locations`);
+    if (after) url.searchParams.set("after", after);
+    const response = await fetch(url, {
+      method: "GET",
+      headers: signedHeaders(input.connectionId, input.channelSecret, ""),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw connectorError(response.status, body);
+    locations.push(...((body.locations ?? []) as ShopifyLocation[]));
+    if (!body.hasNextPage) break;
+    after = body.endCursor;
+    if (!after) break;
+  }
+  return locations.filter((location) => location.isActive);
+}
+
+function signedHeaders(
+  connectionId: string,
+  channelSecret: string,
+  rawBody: string,
+) {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const signature = createHmac("sha256", channelSecret)
+    .update(`${rawBody}.${timestamp}.${connectionId}`)
+    .digest("hex");
+  return {
+    Accept: "application/json",
+    "X-MM-Connection-Id": connectionId,
+    "X-MM-Timestamp": timestamp,
+    "X-MM-Signature": signature,
+  };
+}
+
+export type ShopifyImportItem = {
+  externalId: string;
+  status: string;
+  /** Sub-step the product reached: PRODUCT, MEDIA, VARIANTS, COLLECTIONS, DONE. */
+  stage?: string | null;
+  imagesExpected?: number | null;
+  imagesAttached?: number | null;
+  shopifyId: string | null;
+  error: string | null;
+  attempts: number;
+};
+
+export type ShopifyImportJob = {
+  id: string;
+  resource: string;
+  status: string;
+  cursor: number;
+  totalItems: number;
+  processed: number;
+  succeeded: number;
+  /** Products that already existed in Shopify and were completed/backfilled. */
+  updated?: number;
+  failed: number;
+  skipped?: number;
+  error: string | null;
+  items?: ShopifyImportItem[];
+};
+
+export function createShopifyImportJob(input: {
+  connectionId: string;
+  channelSecret: string;
+  resource: "products";
+  items: Array<{ externalId: string; payload: Record<string, unknown> }>;
+}) {
+  return callShopifyConnector<{ job: ShopifyImportJob }>({
+    connectionId: input.connectionId,
+    channelSecret: input.channelSecret,
+    path: "/api/mm/v1/imports",
+    options: { method: "POST", body: input, timeoutMs: 45_000 },
+  });
+}
+
+/**
+ * Processes one bounded slice of the job. The connector never runs a whole
+ * batch inline, so this is called repeatedly (see the tick route) until the job
+ * reports a terminal status.
+ */
+export function startShopifyImportJob(input: {
+  connectionId: string;
+  channelSecret: string;
+  jobId: string;
+}) {
+  return callShopifyConnector<{ job: ShopifyImportJob }>({
+    connectionId: input.connectionId,
+    channelSecret: input.channelSecret,
+    path: `/api/mm/v1/imports/${encodeURIComponent(input.jobId)}/start`,
+    options: { method: "POST", body: {}, timeoutMs: 55_000 },
+  });
+}
+
+export function getShopifyImportJob(input: {
+  connectionId: string;
+  channelSecret: string;
+  jobId: string;
+}) {
+  return callShopifyConnector<{ job: ShopifyImportJob }>({
+    connectionId: input.connectionId,
+    channelSecret: input.channelSecret,
+    path: `/api/mm/v1/imports?jobId=${encodeURIComponent(input.jobId)}`,
+  });
+}
+
+export async function getShopifyConnectorStatus(input: {
+  connectionId: string;
+  channelSecret: string;
+}): Promise<ShopifyConnectorStatus> {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const rawBody = "";
+  const signature = createHmac("sha256", input.channelSecret)
+    .update(`${rawBody}.${timestamp}.${input.connectionId}`)
+    .digest("hex");
+
+  const response = await fetch(
+    `${getShopifyConnectorUrl()}/api/mm/v1/connection/status`,
+    {
+      method: "GET",
+      headers: {
+        "X-MM-Connection-Id": input.connectionId,
+        "X-MM-Timestamp": timestamp,
+        "X-MM-Signature": signature,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message =
+      body?.error?.message ??
+      `Shopify connector returned HTTP ${response.status}`;
+    throw new Error(message);
+  }
+
+  if (!body || typeof body !== "object") {
+    throw new Error("Shopify connector returned an invalid status response");
+  }
+
+  return body as ShopifyConnectorStatus;
+}

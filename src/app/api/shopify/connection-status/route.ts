@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   if (!shopDomain) {
     return NextResponse.json(
       { message: "Shop domain is required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
           ON s.shop = sc.shop_domain
         WHERE sc.shop_domain = $1 AND sc.user_id = $2
       `,
-      [shopDomain, user.id]
+      [shopDomain, user.id],
     );
 
     const connection = result[0];
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     if (!connection) {
       return NextResponse.json(
         { message: "Project connection not found" },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
     console.error("Error fetching connection status:", error);
     return NextResponse.json(
       { message: error?.message || "Internal server error" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

@@ -26,8 +26,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { transactionId, razorpay_payment_id, razorpay_order_id, razorpay_signature } = body;
-  if (!transactionId || !razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
+  const {
+    transactionId,
+    razorpay_payment_id,
+    razorpay_order_id,
+    razorpay_signature,
+  } = body;
+  if (
+    !transactionId ||
+    !razorpay_payment_id ||
+    !razorpay_order_id ||
+    !razorpay_signature
+  ) {
     return NextResponse.json(
       { success: false, error: "Complete Razorpay payment data is required" },
       { status: 400 },
@@ -58,7 +68,13 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Payment verification error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "Payment verification failed" },
+      {
+        success: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Payment verification failed",
+      },
       { status: 500 },
     );
   }
