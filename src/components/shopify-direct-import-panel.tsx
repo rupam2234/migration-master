@@ -11,34 +11,31 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { ImportResourceConfig } from "@/lib/import-resources";
 
 type Location = { id: string; name: string };
 
-type Product = {
+/** One checked record, as trimmed by the preflight route for the browser. */
+type CheckedRecord = {
   sourceId: string;
-  title?: string;
-  imageCount?: number;
-  variantCount?: number;
+  title: string;
+  imageCount: number;
   valid: boolean;
 };
 type Preflight = {
   counts: { valid: number; invalid: number; warnings: number };
-  products?: Product[];
+  records: CheckedRecord[];
 };
 
 /**
- * Sub-steps the connector records on every product, in order. The card reads
- * these instead of guessing, so each row can only advance when the work behind
- * it actually happened.
+ * Sub-steps the connector records on every item, in order.
+ *
+ * These come from the shared resource config rather than being hard-coded here,
+ * because a page has no media or variants and a product has no blog. The card
+ * reads the stages the job actually reports, so each row can only advance when
+ * the work behind it happened.
  */
-const STAGE_ORDER = [
-  "PRODUCT",
-  "MEDIA",
-  "VARIANTS",
-  "COLLECTIONS",
-  "DONE",
-] as const;
-type Stage = (typeof STAGE_ORDER)[number];
+type Stage = string;
 
 type JobItem = {
   externalId: string;
@@ -125,6 +122,7 @@ export function ShopifyDirectImportPanel({
   projectName,
   enabled,
   active,
+  resource,
   selectedIds,
 }: {
   projectName: string;
@@ -139,6 +137,12 @@ export function ShopifyDirectImportPanel({
    * stops polling, because ticking an unseen card just burns requests.
    */
   active: boolean;
+  /**
+   * Which resource is being imported. Everything resource-specific — the copy,
+   * the stages, whether a location or a blog is required, the credit namespace —
+   * comes from this one config rather than from branches in the component.
+   */
+  resource: ImportResourceConfig;
   selectedIds: string[];
 }) {
   const [locations, setLocations] = useState<Location[]>([]);
@@ -161,6 +165,10 @@ export function ShopifyDirectImportPanel({
     available: number;
     alreadyOwned: number;
   } | null>(null);
+  // Target blog, required only for posts. There is no safe default, so an
+  // article import cannot start until the merchant picks one.
+  const [blogId, setBlogId] = useState("");
+  const [blogs, setBlogs] = useState<{ id: string; title: string }[]>([]);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollGeneration = useRef(0);
   const preflightGeneration = useRef(0);
@@ -178,28 +186,32 @@ export function ShopifyDirectImportPanel({
     return () => {
       if (pollTimer.current) clearTimeout(pollTimer.current);
     };
-  }, [projectName]);
+  }, [projectName, resource.key]);
 
   /**
    * Reads the checked catalog.
    *
    * The response is served from the server-side catalog cache, so mounting the
-   * panel is cheap: it never re-walks WooCommerce unless the cache was dropped
-   * by an explicit refresh. Concurrent calls share one in-flight request — React
+   * panel is cheap: it never re-walks the source unless the cache was dropped by
+   * an explicit refresh. Concurrent calls share one in-flight request — React
    * StrictMode double-invokes effects in development and the server cache does
    * not coalesce simultaneous misses, so without this a single page load crawled
    * the whole store twice.
+   *
+   * The cache key includes the resource, so switching between two resources on
+   * the same project does not show one resource's records under another's.
    */
   const loadPreflight = useCallback(async () => {
     const generation = preflightGeneration.current;
-    const existing = preflightInflight.current.get(projectName);
+    const key = `${projectName}:${resource.key}`;
+    const existing = preflightInflight.current.get(key);
     if (existing) return existing;
 
     setPreflightBusy(true);
     const request = (async () => {
       try {
         const response = await fetch(
-          "/api/wordpress/migration/products/preflight",
+          `/api/wordpress/migration/${resource.key}/preflight`,
           {
             headers: { "x-projectName": projectName },
             cache: "no-store",
@@ -212,22 +224,57 @@ export function ShopifyDirectImportPanel({
       } catch (err) {
         if (generation === preflightGeneration.current) {
           setError(
-            err instanceof Error ? err.message : "Unable to check products",
+            err instanceof Error
+              ? err.message
+              : `Unable to check ${resource.labelPlural}`,
           );
         }
       } finally {
-        preflightInflight.current.delete(projectName);
+        preflightInflight.current.delete(key);
         if (generation === preflightGeneration.current) setPreflightBusy(false);
       }
     })();
-    preflightInflight.current.set(projectName, request);
+    preflightInflight.current.set(key, request);
     return request;
-  }, [projectName]);
+  }, [projectName, resource.key, resource.labelPlural]);
 
   useEffect(() => {
     if (!enabled) return;
-    setLocationsLoading(true);
+    setPreflight(null);
+    setCreditBlock(null);
     setError(null);
+
+    // Posts have no safe default blog, so the list is fetched and the merchant
+    // chooses. A single-blog store is pre-selected, since there is only one
+    // sensible answer.
+    if (resource.requiresBlog) {
+      fetch("/api/wordpress/migration/shopify/blogs", {
+        headers: { "x-projectName": projectName },
+      })
+        .then((response) =>
+          response.json().then((body) => {
+            if (!response.ok) throw new Error(body.message);
+            setBlogs(body.blogs ?? []);
+            if ((body.blogs ?? []).length === 1) setBlogId(body.blogs[0].id);
+          }),
+        )
+        .catch((err) =>
+          setError(err instanceof Error ? err.message : "Unable to load blogs"),
+        );
+    }
+
+    // Only products carry stock, so only they need an inventory location. Every
+    // other resource would otherwise be blocked on a picker that does not apply
+    // to it — and would trigger a connector call on every page load for nothing.
+    if (!resource.requiresLocation) {
+      setLocations([]);
+      setLocationId("");
+      setLocationSaved(true);
+      void loadPreflight();
+      return;
+    }
+
+    setLocationsLoading(true);
     setLocationSaved(false);
     fetch("/api/wordpress/migration/shopify/locations", {
       headers: { "x-projectName": projectName },
@@ -249,7 +296,13 @@ export function ShopifyDirectImportPanel({
         ),
       )
       .finally(() => setLocationsLoading(false));
-  }, [enabled, projectName, loadPreflight]);
+  }, [
+    enabled,
+    projectName,
+    resource.requiresLocation,
+    resource.requiresBlog,
+    loadPreflight,
+  ]);
 
   /**
    * Pick the import back up when the direct-import tab is reopened.
@@ -325,7 +378,7 @@ export function ShopifyDirectImportPanel({
         active.map(async (job) => {
           try {
             const response = await fetch(
-              `/api/wordpress/migration/products/import/${job.id}/tick`,
+              `/api/wordpress/migration/${resource.key}/import/${job.id}/tick`,
               {
                 method: "POST",
                 headers: { "x-projectName": projectName },
@@ -400,14 +453,21 @@ export function ShopifyDirectImportPanel({
     // reacts instantly instead of waiting for the batch request to return.
     setSubmitting(true);
     try {
-      const response = await fetch("/api/wordpress/migration/products/import", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-projectName": projectName,
+      const response = await fetch(
+        `/api/wordpress/migration/${resource.key}/import`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-projectName": projectName,
+          },
+          body: JSON.stringify({
+            itemIds: selectedIds,
+            // Only posts need this, and the route refuses without it.
+            ...(blogId ? { blogId } : {}),
+          }),
         },
-        body: JSON.stringify({ productIds: selectedIds }),
-      });
+      );
       const body = await response.json();
       // A refused import carries the exact shortfall, so the card can tell the
       // merchant how many products to drop instead of only saying "failed".
@@ -465,14 +525,13 @@ export function ShopifyDirectImportPanel({
   const warnedItems = allItems.filter(
     (item) => item.status === "SUCCEEDED" && Boolean(item.error),
   );
-  const stageIndex = (item: JobItem) => {
-    const index = STAGE_ORDER.indexOf(String(item.stage ?? "") as Stage);
-    return index < 0 ? -1 : index;
-  };
+  const stageIndex = (item: JobItem) =>
+    resource.stages.indexOf(String(item.stage ?? ""));
   const reached = (stage: Stage) =>
-    allItems.filter((item) => stageIndex(item) >= STAGE_ORDER.indexOf(stage))
-      .length;
-  const productsDone = allItems.filter((item) => stageIndex(item) >= 0).length;
+    allItems.filter(
+      (item) => stageIndex(item) >= resource.stages.indexOf(stage),
+    ).length;
+  const recordsDone = allItems.filter((item) => stageIndex(item) >= 0).length;
   const mediaDone = reached("MEDIA");
   const expectedImages = allItems.reduce(
     (sum, item) => sum + (item.imagesExpected ?? 0),
@@ -482,11 +541,14 @@ export function ShopifyDirectImportPanel({
     (sum, item) => sum + (item.imagesAttached ?? 0),
     0,
   );
-  // One pass over the checked catalog, indexed by id. `titleFor` and the image
-  // target are both read per product, and scanning the catalog each time was
+  // One pass over the checked records, indexed by id. `titleFor` and the image
+  // target are both read per record, and scanning the catalog each time was
   // quadratic on a store with thousands of products.
   const checkedById = useMemo(
-    () => new Map((preflight?.products ?? []).map((p) => [p.sourceId, p])),
+    () =>
+      new Map(
+        (preflight?.records ?? []).map((entry) => [entry.sourceId, entry]),
+      ),
     [preflight],
   );
   // Images the source holds for the current selection. This is the denominator
@@ -498,12 +560,12 @@ export function ShopifyDirectImportPanel({
   );
   const imageTarget = expectedImages > 0 ? expectedImages : sourceImages;
   const titleFor = (sourceId: string) =>
-    checkedById.get(sourceId)?.title || `Product ${sourceId}`;
+    checkedById.get(sourceId)?.title || `${resource.label} ${sourceId}`;
 
   if (!enabled)
     return (
       <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-        Connect Shopify before configuring direct product import.
+        Connect Shopify before configuring direct {resource.labelPlural} import.
       </div>
     );
   const submitFailed = Boolean(error) && jobs.length === 0;
@@ -517,16 +579,16 @@ export function ShopifyDirectImportPanel({
   const stepQueue: StepState =
     jobs.length === 0
       ? "pending"
-      : processed > 0 || productsDone > 0 || finished || ticking
+      : processed > 0 || recordsDone > 0 || finished || ticking
         ? "done"
         : "active";
-  // While a tick is outstanding the connector is creating the next products.
+  // While a tick is outstanding the connector is writing the next records.
   // Reporting "pending" until the response lands is what made the card look
   // stuck and then jump straight to the end.
   const stepCreate: StepState =
-    !batchStarted || (productsDone === 0 && !ticking)
+    !batchStarted || (recordsDone === 0 && !ticking)
       ? "pending"
-      : productsDone < total
+      : recordsDone < total
         ? "active"
         : "done";
   const stepMedia: StepState =
@@ -557,13 +619,13 @@ export function ShopifyDirectImportPanel({
   // A tick uploads the images of the products it is working on, so during a
   // request the "attaching" row is the truthful description of what is running.
   const workingLabel = submitting
-    ? "Queueing your products…"
+    ? `Queueing your ${resource.labelPlural}…`
     : verifying > 0
       ? `Waiting on Shopify to process ${verifying} image${verifying === 1 ? "" : "s"}…`
-      : ticking && productsDone >= total
+      : ticking && recordsDone >= total
         ? "Verifying images on Shopify…"
         : ticking
-          ? `Creating products ${Math.min(productsDone + 1, total)} of ${total}…`
+          ? `Writing ${resource.labelPlural} ${Math.min(recordsDone + 1, total)} of ${total}…`
           : "Queued";
   const checking = busy || preflightBusy;
   const actionLabel = submitting
@@ -574,53 +636,77 @@ export function ShopifyDirectImportPanel({
         ? "Saving location..."
         : preflightBusy
           ? preflight
-            ? "Re-checking products..."
-            : "Checking products..."
+            ? `Re-checking ${resource.labelPlural}...`
+            : `Checking ${resource.labelPlural}...`
           : preflight
-            ? "Import ready products"
-            : "Save & check products";
+            ? resource.requiresLocation && !locationSaved
+              ? "Save the location to continue"
+              : `Import ready ${resource.labelPlural}`
+            : `Save & check ${resource.labelPlural}`;
 
   return (
     <section className="space-y-1">
       <div className="flex items-center gap-2">
         <MapPinIcon className="h-4 w-4 text-primary" />
-        <h2 className="text-sm font-semibold">Direct Shopify product import</h2>
+        <h2 className="text-sm font-semibold">
+          Direct Shopify {resource.labelPlural} import
+        </h2>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Choose the Shopify inventory location where imported stock should be
-        counted, then validate and import your products.
-      </p>
+      <p className="text-xs text-muted-foreground">{resource.blurb}</p>
       {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
       {/* The controls are always rendered. Swapping them for a skeleton while the
           locations load made the card look empty for a beat and then pop the
           button in, which read as the app being stuck. They are simply disabled
           until there is something to choose. */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <select
-          value={locationId}
-          disabled={locationsLoading || checking}
-          onChange={(event) => {
-            setLocationId(event.target.value);
-            setLocationSaved(false);
-            setCreditBlock(null);
-            setError(null);
-            // Discard any check still in flight: its answer describes the
-            // location the merchant just moved away from.
-            preflightGeneration.current += 1;
-            setPreflightBusy(false);
-            setPreflight(null);
-          }}
-          className="h-9 min-w-64 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
-        >
-          <option value="">
-            {locationsLoading ? "Loading locations…" : "Select a location"}
-          </option>
-          {locations.map((location) => (
-            <option key={location.id} value={location.id}>
-              {location.name}
+        {/* Only products carry stock, so no other resource shows a location
+            picker — and the button below is never gated on one. */}
+        {resource.requiresLocation && (
+          <select
+            value={locationId}
+            disabled={locationsLoading || checking}
+            onChange={(event) => {
+              setLocationId(event.target.value);
+              setLocationSaved(false);
+              setCreditBlock(null);
+              setError(null);
+              // Discard any check still in flight: its answer describes the
+              // location the merchant just moved away from.
+              preflightGeneration.current += 1;
+              setPreflightBusy(false);
+              setPreflight(null);
+            }}
+            className="h-9 min-w-64 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+          >
+            <option value="">
+              {locationsLoading ? "Loading locations…" : "Select a location"}
             </option>
-          ))}
-        </select>
+            {locations.map((location) => (
+              <option key={location.id} value={location.id}>
+                {location.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {/* Posts have to land in a blog and there is no default, so this is a
+            real requirement rather than a preference. */}
+        {resource.requiresBlog && (
+          <select
+            value={blogId}
+            disabled={checking || blogs.length === 0}
+            onChange={(event) => setBlogId(event.target.value)}
+            className="h-9 min-w-56 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+          >
+            <option value="">
+              {blogs.length === 0 ? "Loading blogs…" : "Select a blog"}
+            </option>
+            {blogs.map((blog) => (
+              <option key={blog.id} value={blog.id}>
+                {blog.title}
+              </option>
+            ))}
+          </select>
+        )}
         <Button
           size="sm"
           onClick={() => void (preflight ? startImport() : saveLocation())}
@@ -629,7 +715,12 @@ export function ShopifyDirectImportPanel({
             submitting ||
             running ||
             locationsLoading ||
-            !locationId ||
+            // Only products are gated on a location; every other resource has
+            // nothing to pick before it can start.
+            (resource.requiresLocation && !locationId) ||
+            // Posts have no safe default blog, so the import cannot start until
+            // one is chosen.
+            (resource.requiresBlog && !blogId) ||
             (preflight ? !locationSaved || selectedIds.length === 0 : false)
           }
         >
@@ -651,7 +742,7 @@ export function ShopifyDirectImportPanel({
           aria-live="polite"
           className="my-3 flex items-center gap-1.5 text-xs text-muted-foreground"
         >
-          Checking products…
+          Checking {resource.labelPlural}…
         </p>
       )}
       {creditBlock && (
@@ -683,7 +774,7 @@ export function ShopifyDirectImportPanel({
           <ul className="space-y-1.5 text-xs">
             <Step
               state={stepPrepare}
-              label="Preparing your product batch"
+              label={`Preparing your ${resource.labelPlural} batch`}
               meta={`${selectedIds.length} selected`}
             />
             <Step
@@ -691,22 +782,31 @@ export function ShopifyDirectImportPanel({
               label="Batch accepted by Shopify"
               meta={stepQueue === "active" ? "starting" : undefined}
             />
+            {/* The write row is named from the resource's own stage, so a page
+                import does not claim to be "creating products". The media row
+                only appears for resources that carry images. */}
             <Step
               state={stepCreate}
-              label="Creating products in Shopify"
-              meta={total > 0 ? `${productsDone}/${total} products` : undefined}
-            />
-            <Step
-              state={stepMedia}
-              label="Attaching images, variants and collections"
+              label={`Writing ${resource.labelPlural} to Shopify`}
               meta={
-                imageTarget > 0
-                  ? `${attachedImages}/${imageTarget} images`
-                  : total > 0
-                    ? `${mediaDone}/${total} products`
-                    : undefined
+                total > 0
+                  ? `${recordsDone}/${total} ${resource.labelPlural}`
+                  : undefined
               }
             />
+            {resource.tracksImages && (
+              <Step
+                state={stepMedia}
+                label="Attaching images, variants and collections"
+                meta={
+                  imageTarget > 0
+                    ? `${attachedImages}/${imageTarget} images`
+                    : total > 0
+                      ? `${mediaDone}/${total} ${resource.labelPlural}`
+                      : undefined
+                }
+              />
+            )}
             <Step
               state={stepFinish}
               label={finishLabel}
@@ -760,9 +860,8 @@ export function ShopifyDirectImportPanel({
           )}
           {firstWarning && (
             <p className="mt-2 break-words text-xs text-amber-700">
-              {warnedItems.length} product
-              {warnedItems.length === 1 ? "" : "s"} created with warnings —{" "}
-              {titleFor(firstWarning.externalId)}: {firstWarning.error}
+              {warnedItems.length} {resource.labelPlural} created with warnings
+              — {titleFor(firstWarning.externalId)}: {firstWarning.error}
             </p>
           )}
         </div>

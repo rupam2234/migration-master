@@ -2,6 +2,13 @@ import { getShopifyImportJob } from "@/lib/shopify-connector";
 import { pool, requireUser } from "@/lib";
 import { NextRequest, NextResponse } from "next/server";
 
+/**
+ * Reads a job's current status without advancing it.
+ *
+ * The browser drives progress through the tick route; this exists so a client
+ * that reloaded mid-import can re-attach to a running job instead of showing a
+ * reset card.
+ */
 export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } },

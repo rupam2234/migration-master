@@ -9,6 +9,10 @@ import { ShopifyDirectImportPanel } from "@/components/shopify-direct-import-pan
 
 import { CreditPurchaseModal } from "./credit-purchase-modal";
 import { RESOURCE_CONFIG, ResourceKey } from "@/lib/sharedResources";
+import {
+  EXPORT_SLUG_TO_IMPORT,
+  getImportResource,
+} from "@/lib/import-resources";
 import { EmptyState } from "./empty-state";
 import { ExportHeader } from "./export-header";
 import { ExportSummary } from "./export-summary";
@@ -65,12 +69,17 @@ export default function ExportResources() {
   const ResourceIcon = RESOURCE_CONFIG[resourceKey]?.icon;
 
   /**
-   * Direct import only exists for products moving WordPress -> Shopify. Every
-   * other resource keeps the plain CSV export summary with no tab switcher, so
-   * both must be derived from the same condition.
+   * Direct import only exists for resources the connector can write. Every other
+   * resource keeps the plain CSV export summary with no tab switcher, so both
+   * must be derived from the same condition.
+   *
+   * The export screen addresses resources by its own keys, and two of them do
+   * not match the connector's writer names, so the mapping lives next to the
+   * shared table rather than in this page.
    */
+  const importResource = getImportResource(EXPORT_SLUG_TO_IMPORT[resourceKey]);
   const supportsDirectImport =
-    records.exportDirection === "wp_to_shopify" && resourceKey === "PRODUCTS";
+    records.exportDirection === "wp_to_shopify" && Boolean(importResource);
 
   // Reset view state when the record set changes.
   useEffect(() => {
@@ -265,11 +274,12 @@ export default function ExportResources() {
           // switch discarded the locations, the saved location and the product
           // check, so coming back re-ran both requests from scratch.
           directImport={
-            supportsDirectImport && activeProject ? (
+            supportsDirectImport && activeProject && importResource ? (
               <ShopifyDirectImportPanel
                 projectName={activeProject}
                 enabled
                 active={importMode === "direct"}
+                resource={importResource}
                 selectedIds={records.selectedIds}
               />
             ) : undefined

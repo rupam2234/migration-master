@@ -1,3 +1,4 @@
+import { creditScopeFor, getImportResource } from "./import-resources";
 import {
   normalizeItemIds,
   quoteOwnedCredits,
@@ -28,8 +29,6 @@ import {
  *    product, so charging up front would bill for work that never happened.
  *  - Settling is therefore per job, once the job reaches a terminal state.
  */
-const SCOPE: ItemScope = { direction: "wp_to_shopify", resource: "products" };
-
 /**
  * Item statuses that represent work that actually reached Shopify.
  *
@@ -43,17 +42,30 @@ export type ImportItemOutcome = { externalId: string; status: string };
 
 export type { OwnedCreditsQuote as ImportCreditPreview };
 
+/**
+ * The namespace a resource bills under, resolved from the shared table.
+ *
+ * This is what makes "pay once" hold per resource rather than only for products:
+ * the CSV export and the direct import of the same WordPress records resolve to
+ * the same scope, so ownership recognises the second one as already paid.
+ */
+function scopeFor(resource: string): ItemScope {
+  return { direction: "wp_to_shopify", resource: creditScopeFor(resource) };
+}
+
 /** What a selection would cost, used to warn before any work starts. */
 export function previewImportCredits(input: {
   userId: string;
   project: string;
   itemIds: string[];
+  resource: string;
 }): Promise<OwnedCreditsQuote> {
+  const scope = scopeFor(input.resource);
   return quoteOwnedCredits({
     userId: input.userId,
     project: input.project,
-    direction: SCOPE.direction,
-    resource: SCOPE.resource,
+    direction: scope.direction,
+    resource: scope.resource,
     itemIds: input.itemIds,
   });
 }
@@ -68,18 +80,21 @@ export function settleImportCredits(input: {
   userId: string;
   project: string;
   jobId: string;
+  resource: string;
   items: ImportItemOutcome[];
 }): Promise<SettledCredits> {
   const delivered = input.items.filter((item) =>
     BILLABLE_ITEM_STATUSES.has(item.status),
   );
+  const label =
+    getImportResource(input.resource)?.labelPlural ?? `${input.resource}s`;
   return settleOwnedItemCredits({
     userId: input.userId,
     project: input.project,
-    scope: SCOPE,
+    scope: scopeFor(input.resource),
     reference: input.jobId,
     ledgerType: "IMPORT",
-    description: `Credit deduction for product import: ${delivered.length} product(s) delivered to Shopify`,
+    description: `Credit deduction for ${input.resource} import: ${delivered.length} ${label} delivered to Shopify`,
     deliveredItemIds: normalizeItemIds(
       delivered.map((item) => item.externalId),
     ),

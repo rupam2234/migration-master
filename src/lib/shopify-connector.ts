@@ -154,10 +154,40 @@ export type ShopifyImportJob = {
   items?: ShopifyImportItem[];
 };
 
+export type ShopifyBlog = { id: string; title: string; handle: string };
+
+/**
+ * The store's blogs.
+ *
+ * Articles must belong to a blog and there is no safe default, so the SaaS asks
+ * for the list and lets the merchant choose. Requires `read_content`.
+ */
+export async function listShopifyBlogs(input: {
+  connectionId: string;
+  channelSecret: string;
+}) {
+  const body = await callShopifyConnector<{
+    blogs?: Array<{ id: string; title: string; handle: string }>;
+    error?: { message?: string };
+  }>({
+    connectionId: input.connectionId,
+    channelSecret: input.channelSecret,
+    path: "/api/mm/v1/blogs",
+  });
+  if (body.error?.message) throw new Error(body.error.message);
+  return (body.blogs ?? []) as ShopifyBlog[];
+}
+
 export function createShopifyImportJob(input: {
   connectionId: string;
   channelSecret: string;
-  resource: "products";
+  /**
+   * Which writer the connector should dispatch to. The connector owns the list
+   * of resources it can write and rejects anything else, so this is sent as a
+   * plain string rather than narrowed here — the two lists would otherwise have
+   * to be kept in step by hand.
+   */
+  resource: string;
   items: Array<{ externalId: string; payload: Record<string, unknown> }>;
 }) {
   return callShopifyConnector<{ job: ShopifyImportJob }>({
