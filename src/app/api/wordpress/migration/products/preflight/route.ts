@@ -1,20 +1,21 @@
-import { fetchAllPages, requireUser } from "@/lib";
+import { requireUser } from "@/lib";
+import { getWordPressSourceConnection } from "@/lib/wordpress-connector";
 import {
-  fetchWooCommercePage,
-  getWordPressSourceConnection,
-} from "@/lib/wordpress-connector";
-import {
-  normalizeProduct,
-  productToSourceUrl,
-  validateNormalizedProduct,
-} from "@/lib/migration-products";
-import {
-  mapSourceUrls,
-  summarizeUrlMappings,
-} from "@/lib/migration-foundation";
-import { revalidateTag, unstable_cache } from "next/cache";
+  invalidateProductCatalog,
+  runProductPreflight,
+} from "@/lib/wp-product-catalog";
 import { NextRequest, NextResponse } from "next/server";
 
+/**
+ * Validates the WooCommerce catalog and returns the summary the direct-import
+ * panel renders. The crawl and the validation both live in
+ * `wp-product-catalog`, which the import route reads too, so the two can never
+ * disagree and a cache miss only walks the store once.
+ *
+ * `?refresh=1` is an explicit user action, so the cached catalog is dropped
+ * first - otherwise a check can report results up to an hour old and the UI
+ * feels frozen even though it completed.
+ */
 export async function GET(req: NextRequest) {
   const projectName = req.headers.get("x-projectName");
   const { user, error } = await requireUser();
@@ -34,97 +35,20 @@ export async function GET(req: NextRequest) {
       { message: "Connected WordPress source not found" },
       { status: 404 },
     );
-  if (!connection.wooConsumerKey || !connection.wooConsumerSecret) {
+  if (!connection.wooConsumerKey || !connection.wooConsumerSecret)
     return NextResponse.json(
       { message: "WooCommerce is not connected for this project" },
       { status: 409 },
     );
+
+  if (req.nextUrl.searchParams.get("refresh") === "1") {
+    invalidateProductCatalog(connection);
   }
-
-  // `?refresh=1` is an explicit user action ("Save & check products"), so drop
-  // the cached catalog snapshot first — otherwise a check can report results up
-  // to an hour old and the UI feels frozen even though it completed.
-  const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
-  if (forceRefresh) {
-    // One tag now covers the shared catalog; the import-specific tag is kept so
-    // an older cached entry is still invalidated.
-    revalidateTag(`wp-product-preflight:${connection.id}`);
-    revalidateTag(`wp-import-products:${connection.id}`);
-  }
-
-  // The catalog is fetched once and shared by preflight and import. They used to
-  // run the identical WooCommerce query under two different cache keys, so every
-  // import crawled the whole store twice.
-  const fetchCatalog = unstable_cache(
-    async () => {
-      const products = await fetchAllPages<unknown>((page) =>
-        fetchWooCommercePage({
-          connection,
-          resource: "products",
-          page,
-          perPage: 100,
-        }),
-      );
-      return products.map(normalizeProduct);
-    },
-    ["wp-woo-products-v1", connection.id],
-    { revalidate: 60 * 60, tags: [`wp-product-preflight:${connection.id}`] },
-  );
-
-  const checkProducts = async () => {
-    const normalized = await fetchCatalog();
-    const results = normalized.map((product) => ({
-      product,
-      validation: validateNormalizedProduct(product),
-    }));
-    const mappings = mapSourceUrls(normalized.map(productToSourceUrl));
-    const counts = results.reduce(
-      (summary, result) => {
-        summary.total += 1;
-        summary[result.validation.valid ? "valid" : "invalid"] += 1;
-        summary.errors += result.validation.issues.filter(
-          (issue) => issue.severity === "error",
-        ).length;
-        summary.warnings += result.validation.issues.filter(
-          (issue) => issue.severity === "warning",
-        ).length;
-        return summary;
-      },
-      { total: 0, valid: 0, invalid: 0, errors: 0, warnings: 0 },
-    );
-
-    return {
-      counts,
-      urlSummary: summarizeUrlMappings(mappings),
-      products: results.map(({ product, validation }) => ({
-        sourceId: product.sourceId,
-        title: product.title,
-        handle: product.handle,
-        sourceUrl: product.sourceUrl,
-        variantCount: product.variants.length,
-        imageCount: product.images.length,
-        validation,
-      })),
-    };
-  };
-
-  const load = unstable_cache(
-    checkProducts,
-    ["wp-product-preflight-v2", connection.id],
-    { revalidate: 60 * 60, tags: [`wp-product-preflight:${connection.id}`] },
-  );
 
   try {
-    // `forceRefresh` still calls checkProducts directly: invalidating a tag and
-    // reading it back inside the same request is not guaranteed to miss, which
-    // would defeat the point of an explicit refresh. The underlying catalog is
-    // shared with the import route, so a refresh only re-crawls once.
-    return NextResponse.json(
-      forceRefresh ? await checkProducts() : await load(),
-      {
-        headers: { "Cache-Control": "no-store" },
-      },
-    );
+    return NextResponse.json(await runProductPreflight(connection), {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     return NextResponse.json(
       {

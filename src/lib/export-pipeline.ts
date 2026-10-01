@@ -19,7 +19,12 @@ import { getSnapshot, itemId, readSnapshotPage } from "./snapshots";
 import { generateWXR, type WXRConfig } from "./wxr_generator";
 import { generateShopifyCsv } from "./shopify-csv";
 import type { ShopifyResources, WordPressResource } from "./sharedResources";
-import { hasSufficientCredits, deductCreditsForExport } from "./payment-utils";
+import {
+  claimItemOwnership,
+  getOwnedItemIds,
+  quoteOwnedCredits,
+} from "./credit-ownership";
+import { deductCreditsForExport } from "./payment-utils";
 
 /** Single batch size for uploads + transforms. One job process call = one batch. */
 export const PIPELINE_BATCH_SIZE = 150;
@@ -267,19 +272,13 @@ async function claimBatchOwnership(
   job: PipelineJobRow,
   records: any[],
 ): Promise<void> {
-  const itemIds = Array.from(
-    new Set(records.map((record) => itemId(record).trim()).filter(Boolean)),
-  );
-  if (itemIds.length === 0) return;
-
-  await pool.query(
-    `INSERT INTO exported_item_ownership
-      (user_id, project, direction, resource, item_id, first_job_id)
-     SELECT $1, $2, $3, $4, item_id, $5
-     FROM UNNEST($6::text[]) AS item_id
-     ON CONFLICT (user_id, project, direction, resource, item_id) DO NOTHING`,
-    [job.user_id, job.project, job.direction, job.resource, job.id, itemIds],
-  );
+  await claimItemOwnership({
+    userId: job.user_id,
+    project: job.project,
+    scope: { direction: job.direction, resource: job.resource },
+    itemIds: records.map(itemId),
+    jobId: job.id,
+  });
 }
 
 /** Transform a claimed batch and persist its artifact and ownership. */
@@ -322,29 +321,7 @@ export async function processBatch(
   );
 }
 
-export async function getOwnedItemIds(input: {
-  userId: string;
-  project: string;
-  direction: ExportDirection;
-  resource: string;
-  itemIds: string[];
-}): Promise<Set<string>> {
-  if (input.itemIds.length === 0) return new Set();
-
-  const owned = new Set<string>();
-  const chunkSize = 1_000;
-  for (let start = 0; start < input.itemIds.length; start += chunkSize) {
-    const chunk = input.itemIds.slice(start, start + chunkSize);
-    const rows = await pool.query(
-      `SELECT item_id FROM exported_item_ownership
-       WHERE user_id = $1 AND project = $2 AND direction = $3 AND resource = $4
-         AND item_id = ANY($5::text[])`,
-      [input.userId, input.project, input.direction, input.resource, chunk],
-    );
-    for (const row of rows) owned.add(String(row.item_id));
-  }
-  return owned;
-}
+export { getOwnedItemIds };
 
 /** Mark the job READY when all parts arrived, so the client can download. */
 export async function finalizeIfComplete(
@@ -637,22 +614,19 @@ export async function createPaidExportJob(input: {
     }
   }
 
-  const ownedIds = await getOwnedItemIds({
+  const quote = await quoteOwnedCredits({
     userId,
     project,
     direction,
     resource,
     itemIds: selectedIds,
   });
-  const billableCredits = selectedIds.filter((id) => !ownedIds.has(id)).length;
+  const billableCredits = quote.billable;
 
-  if (billableCredits > 0) {
-    const creditCheck = await hasSufficientCredits(userId, billableCredits);
-    if (!creditCheck.hasEnough) {
-      throw new Error(
-        `Insufficient credits. Required: ${billableCredits}, Available: ${creditCheck.currentBalance}`,
-      );
-    }
+  if (billableCredits > quote.balance) {
+    throw new Error(
+      `Insufficient credits. Required: ${billableCredits}, Available: ${quote.balance}`,
+    );
   }
 
   const job = await createPipelineJob({

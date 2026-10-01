@@ -42,18 +42,6 @@ export async function getTransactionDetails(
   return rows[0] || null;
 }
 
-// Check if user has sufficient credits for export
-export async function hasSufficientCredits(
-  userId: string,
-  requiredCredits: number,
-): Promise<{ hasEnough: boolean; currentBalance: number }> {
-  const balance = await getUserCreditBalance(userId);
-  return {
-    hasEnough: balance >= requiredCredits,
-    currentBalance: balance,
-  };
-}
-
 // Deduct credits and write the ledger in one atomic SQL statement. Neon HTTP
 // queries are sessionless, so standalone BEGIN/COMMIT calls are not atomic.
 export async function deductCreditsForExport(

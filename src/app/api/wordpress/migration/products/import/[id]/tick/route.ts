@@ -1,11 +1,16 @@
 import { startShopifyImportJob } from "@/lib/shopify-connector";
+import { settleImportCredits } from "@/lib/import-credits";
 import { pool, requireUser } from "@/lib";
 import { NextRequest, NextResponse } from "next/server";
 
-// One bounded slice of an import job, not the whole thing: the connector writes
-// a couple of products per call so every request stays inside the platform
-// timeout even when images have to be verified and retried.
+/**
+ * One bounded slice of an import job, not the whole thing: the connector writes
+ * several products per call so the request stays inside the platform timeout even
+ * when images have to be uploaded and verified.
+ */
 export const maxDuration = 60;
+
+const RUNNING_STATES = new Set(["QUEUED", "RUNNING"]);
 
 export async function POST(
   req: NextRequest,
@@ -42,6 +47,34 @@ export async function POST(
       channelSecret: secret,
       jobId: params.id,
     });
+
+    // Credits are settled once the job can no longer deliver anything new, and
+    // only for products that actually reached Shopify. Settlement runs under the
+    // same `wp_to_shopify` / `products` scope the CSV export bills against, and
+    // it is idempotent, so a repeated terminal tick charges nothing extra.
+    if (!RUNNING_STATES.has(job.status) && Array.isArray(job.items)) {
+      try {
+        const settlement = await settleImportCredits({
+          userId: user.id,
+          project: projectName,
+          jobId: job.id,
+          items: job.items.map((item) => ({
+            externalId: String(item.externalId),
+            status: String(item.status),
+          })),
+        });
+        return NextResponse.json({ job, credits: settlement });
+      } catch (error) {
+        // The import itself succeeded; a billing failure must not be reported as
+        // an import failure, so it is logged and the job is still returned.
+        console.error("Failed to settle import credits", {
+          jobId: job.id,
+          project: projectName,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
     return NextResponse.json({ job });
   } catch (err) {
     return NextResponse.json(

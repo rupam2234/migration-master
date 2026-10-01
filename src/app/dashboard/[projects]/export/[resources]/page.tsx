@@ -64,6 +64,14 @@ export default function ExportResources() {
 
   const ResourceIcon = RESOURCE_CONFIG[resourceKey]?.icon;
 
+  /**
+   * Direct import only exists for products moving WordPress -> Shopify. Every
+   * other resource keeps the plain CSV export summary with no tab switcher, so
+   * both must be derived from the same condition.
+   */
+  const supportsDirectImport =
+    records.exportDirection === "wp_to_shopify" && resourceKey === "PRODUCTS";
+
   // Reset view state when the record set changes.
   useEffect(() => {
     setPage(0);
@@ -247,30 +255,26 @@ export default function ExportResources() {
           shortfallCredits={shortfallCredits}
           ownedCount={records.ownership.ownedCount}
           ownershipLoading={records.ownershipLoading}
-          importMode={
-            records.exportDirection === "wp_to_shopify" &&
-            resourceKey === "PRODUCTS"
-              ? importMode
-              : undefined
-          }
-          onImportModeChange={
-            records.exportDirection === "wp_to_shopify" &&
-            resourceKey === "PRODUCTS"
-              ? setImportMode
-              : undefined
-          }
+          // Direct import is a WordPress -> Shopify products feature. For every
+          // other resource/direction the tab switcher is not rendered, so the
+          // summary must stay on CSV — hence the same gate on both.
+          importMode={supportsDirectImport ? importMode : undefined}
+          onImportModeChange={supportsDirectImport ? setImportMode : undefined}
+          // Always mounted for products in the WordPress -> Shopify direction, and
+          // only hidden when the CSV tab is selected. Unmounting on every tab
+          // switch discarded the locations, the saved location and the product
+          // check, so coming back re-ran both requests from scratch.
           directImport={
-            records.exportDirection === "wp_to_shopify" &&
-            resourceKey === "PRODUCTS" &&
-            importMode === "direct" &&
-            activeProject ? (
+            supportsDirectImport && activeProject ? (
               <ShopifyDirectImportPanel
                 projectName={activeProject}
                 enabled
+                active={importMode === "direct"}
                 selectedIds={records.selectedIds}
               />
             ) : undefined
           }
+          directImportActive={supportsDirectImport && importMode === "direct"}
         />
       </div>
 

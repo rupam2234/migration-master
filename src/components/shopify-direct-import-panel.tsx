@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -11,7 +11,6 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 
 type Location = { id: string; name: string };
 
@@ -20,7 +19,7 @@ type Product = {
   title?: string;
   imageCount?: number;
   variantCount?: number;
-  validation: { valid: boolean };
+  valid: boolean;
 };
 type Preflight = {
   counts: { valid: number; invalid: number; warnings: number };
@@ -125,10 +124,21 @@ function Step({
 export function ShopifyDirectImportPanel({
   projectName,
   enabled,
+  active,
   selectedIds,
 }: {
   projectName: string;
+  /** Whether this project/resource can use the panel at all. */
   enabled: boolean;
+  /**
+   * Whether the direct-import tab is the one on screen.
+   *
+   * The panel stays mounted while the CSV tab is showing (it is only hidden), so
+   * switching tabs does not throw away the locations, the saved location and the
+   * product check. When it is merely hidden, imports keep running and this
+   * stops polling, because ticking an unseen card just burns requests.
+   */
+  active: boolean;
   selectedIds: string[];
 }) {
   const [locations, setLocations] = useState<Location[]>([]);
@@ -144,9 +154,20 @@ export function ShopifyDirectImportPanel({
   const [ticking, setTicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [locationsLoading, setLocationsLoading] = useState(false);
+  // Set when the import was refused for credits, so the card can explain how to
+  // get under the limit instead of only reporting that it failed.
+  const [creditBlock, setCreditBlock] = useState<{
+    required: number;
+    available: number;
+    alreadyOwned: number;
+  } | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollGeneration = useRef(0);
   const preflightGeneration = useRef(0);
+  // Mirrors `active` for the polling loop, which must read the current value
+  // without being re-created (and re-subscribed) on every tab switch.
+  const isActive = useRef(active);
+  isActive.current = active;
   // In-flight preflight requests, so a double-mounted effect (React StrictMode)
   // or a double click shares one request instead of re-crawling the catalog.
   const preflightInflight = useRef(new Map<string, Promise<void>>());
@@ -160,29 +181,25 @@ export function ShopifyDirectImportPanel({
   }, [projectName]);
 
   /**
-   * Runs the product check. `force` bypasses the server-side product cache —
-   * an explicit "Save & check products" click must never replay an hour-old
-   * answer, while background refreshes can reuse it.
+   * Reads the checked catalog.
    *
-   * Concurrent calls for the same project share one in-flight request. React
-   * StrictMode double-invokes effects in development, and the server cache does
+   * The response is served from the server-side catalog cache, so mounting the
+   * panel is cheap: it never re-walks WooCommerce unless the cache was dropped
+   * by an explicit refresh. Concurrent calls share one in-flight request — React
+   * StrictMode double-invokes effects in development and the server cache does
    * not coalesce simultaneous misses, so without this a single page load crawled
-   * the whole WooCommerce store twice.
+   * the whole store twice.
    */
-  const loadPreflight = useCallback(
-    async (force = false) => {
-      const generation = preflightGeneration.current;
-      const key = `${projectName}:${force ? "refresh" : "cached"}`;
-      const existing = preflightInflight.current.get(key);
-      if (existing) {
-        await existing;
-        if (generation !== preflightGeneration.current) return;
-        return;
-      }
-      setPreflightBusy(true);
-      const request = (async () => {
+  const loadPreflight = useCallback(async () => {
+    const generation = preflightGeneration.current;
+    const existing = preflightInflight.current.get(projectName);
+    if (existing) return existing;
+
+    setPreflightBusy(true);
+    const request = (async () => {
+      try {
         const response = await fetch(
-          `/api/wordpress/migration/products/preflight${force ? "?refresh=1" : ""}`,
+          "/api/wordpress/migration/products/preflight",
           {
             headers: { "x-projectName": projectName },
             cache: "no-store",
@@ -192,10 +209,6 @@ export function ShopifyDirectImportPanel({
         if (!response.ok) throw new Error(body.message);
         if (generation === preflightGeneration.current)
           setPreflight(body as Preflight);
-      })();
-      preflightInflight.current.set(key, request);
-      try {
-        await request;
       } catch (err) {
         if (generation === preflightGeneration.current) {
           setError(
@@ -203,12 +216,13 @@ export function ShopifyDirectImportPanel({
           );
         }
       } finally {
-        preflightInflight.current.delete(key);
+        preflightInflight.current.delete(projectName);
         if (generation === preflightGeneration.current) setPreflightBusy(false);
       }
-    },
-    [projectName],
-  );
+    })();
+    preflightInflight.current.set(projectName, request);
+    return request;
+  }, [projectName]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -237,6 +251,23 @@ export function ShopifyDirectImportPanel({
       .finally(() => setLocationsLoading(false));
   }, [enabled, projectName, loadPreflight]);
 
+  /**
+   * Pick the import back up when the direct-import tab is reopened.
+   *
+   * The loop is paused while the panel is hidden, so without this a running
+   * import would stall until the next visit — the card would show a frozen
+   * progress bar that never advanced.
+   */
+  useEffect(() => {
+    if (!active || !jobs.length) return;
+    if (!jobs.some((job) => RUNNING_STATES.includes(job.status))) return;
+    if (pollTimer.current) return;
+    void driveJobs(jobs);
+    // Re-runs only when the tab is shown again: `jobs` is intentionally read but
+    // not watched, so an in-flight import does not restart the loop on every tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
   const saveLocation = async () => {
     if (!locationId) return;
     setBusy(true);
@@ -256,8 +287,12 @@ export function ShopifyDirectImportPanel({
       const body = await response.json();
       if (!response.ok) throw new Error(body.message);
       setLocationSaved(true);
-      // Explicit user action → a genuinely fresh check, never a cached one.
-      await loadPreflight(true);
+      // Saving a location only decides where stock is counted, so the existing
+      // check still describes the catalog. The cached read is reused instead of
+      // forcing a re-crawl, which is what made the button sit on a spinner for
+      // as long as it took to walk the whole store. A check that is missing
+      // still runs, so the button is never left with nothing to import.
+      if (!preflight) await loadPreflight();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save location");
     } finally {
@@ -332,6 +367,11 @@ export function ShopifyDirectImportPanel({
       setJobs(merged);
       setTicking(false);
       if (merged.some((job) => RUNNING_STATES.includes(job.status))) {
+        // While the CSV tab is showing, stop the loop. The import itself is
+        // unaffected — the jobs are picked back up on the way in — but there is
+        // no reason to poll a card nobody is looking at. Returning to the tab
+        // restarts it (see the `active` effect below).
+        if (!isActive.current) return;
         pollTimer.current = setTimeout(
           () => void driveJobs(merged, attempt + 1),
           TICK_INTERVAL_MS,
@@ -369,6 +409,15 @@ export function ShopifyDirectImportPanel({
         body: JSON.stringify({ productIds: selectedIds }),
       });
       const body = await response.json();
+      // A refused import carries the exact shortfall, so the card can tell the
+      // merchant how many products to drop instead of only saying "failed".
+      if (response.status === 402 && body.credits) {
+        setCreditBlock({
+          required: Number(body.credits.billable ?? 0),
+          available: Number(body.credits.balance ?? 0),
+          alreadyOwned: Number(body.credits.alreadyOwned ?? 0),
+        });
+      }
       if (!response.ok) throw new Error(body.message);
       const created = (body.jobs ?? []) as Job[];
       setJobs(created);
@@ -379,7 +428,10 @@ export function ShopifyDirectImportPanel({
       } else {
         // Every product settled inside the submit request, so the "ready /
         // blocked" numbers on screen no longer describe the Shopify catalog.
-        void loadPreflight(true);
+        // The cached read is enough: an import writes to Shopify, it does not
+        // change WooCommerce, and forcing a refresh here re-crawled the entire
+        // store on every run.
+        void loadPreflight();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");
@@ -430,16 +482,23 @@ export function ShopifyDirectImportPanel({
     (sum, item) => sum + (item.imagesAttached ?? 0),
     0,
   );
+  // One pass over the checked catalog, indexed by id. `titleFor` and the image
+  // target are both read per product, and scanning the catalog each time was
+  // quadratic on a store with thousands of products.
+  const checkedById = useMemo(
+    () => new Map((preflight?.products ?? []).map((p) => [p.sourceId, p])),
+    [preflight],
+  );
   // Images the source holds for the current selection. This is the denominator
   // for the "N/M images" progress readouts, which stay: they show what Shopify
   // actually accepted once an import runs.
-  const sourceImages = (preflight?.products ?? [])
-    .filter((product) => selectedIds.includes(product.sourceId))
-    .reduce((sum, product) => sum + (product.imageCount ?? 0), 0);
+  const sourceImages = selectedIds.reduce(
+    (sum, id) => sum + (checkedById.get(id)?.imageCount ?? 0),
+    0,
+  );
   const imageTarget = expectedImages > 0 ? expectedImages : sourceImages;
   const titleFor = (sourceId: string) =>
-    preflight?.products?.find((product) => product.sourceId === sourceId)
-      ?.title || `Product ${sourceId}`;
+    checkedById.get(sourceId)?.title || `Product ${sourceId}`;
 
   if (!enabled)
     return (
@@ -509,15 +568,17 @@ export function ShopifyDirectImportPanel({
   const checking = busy || preflightBusy;
   const actionLabel = submitting
     ? "Starting import..."
-    : busy
-      ? "Saving & checking..."
-      : preflightBusy
-        ? preflight
-          ? "Re-checking products..."
-          : "Checking products..."
-        : preflight
-          ? "Import ready products"
-          : "Save & check products";
+    : locationsLoading
+      ? "Loading locations..."
+      : busy
+        ? "Saving location..."
+        : preflightBusy
+          ? preflight
+            ? "Re-checking products..."
+            : "Checking products..."
+          : preflight
+            ? "Import ready products"
+            : "Save & check products";
 
   return (
     <section className="space-y-1">
@@ -530,62 +591,85 @@ export function ShopifyDirectImportPanel({
         counted, then validate and import your products.
       </p>
       {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
-      {locationsLoading ? (
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Skeleton className="h-9 min-w-64" />
-          <Skeleton className="h-9 w-32" />
-        </div>
-      ) : (
-        <div className="mt-4 flex flex-wrap gap-2">
-          <select
-            value={locationId}
-            onChange={(event) => {
-              setLocationId(event.target.value);
-              setLocationSaved(false);
-              // Discard any check still in flight: its answer describes the
-              // location the merchant just moved away from.
-              preflightGeneration.current += 1;
-              setPreflightBusy(false);
-              setPreflight(null);
-            }}
-            className="h-9 min-w-64 rounded-md border bg-background px-3 text-sm"
-          >
-            <option value="">Select a location</option>
-            {locations.map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.name}
-              </option>
-            ))}
-          </select>
-          <Button
-            size="sm"
-            onClick={() => void (preflight ? startImport() : saveLocation())}
-            disabled={
-              checking ||
-              submitting ||
-              running ||
-              !locationId ||
-              (preflight ? !locationSaved || selectedIds.length === 0 : false)
-            }
-          >
-            {checking || submitting ? (
-              <LoaderIcon className="mr-2 h-3.5 w-3.5 animate-spin" />
-            ) : preflight ? (
-              <PlayIcon className="mr-2 h-3.5 w-3.5" />
-            ) : (
-              <SaveIcon className="mr-2 h-3.5 w-3.5" />
-            )}
-            {actionLabel}
-          </Button>
-        </div>
-      )}
-      {preflightBusy && !busy && (
+      {/* The controls are always rendered. Swapping them for a skeleton while the
+          locations load made the card look empty for a beat and then pop the
+          button in, which read as the app being stuck. They are simply disabled
+          until there is something to choose. */}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <select
+          value={locationId}
+          disabled={locationsLoading || checking}
+          onChange={(event) => {
+            setLocationId(event.target.value);
+            setLocationSaved(false);
+            setCreditBlock(null);
+            setError(null);
+            // Discard any check still in flight: its answer describes the
+            // location the merchant just moved away from.
+            preflightGeneration.current += 1;
+            setPreflightBusy(false);
+            setPreflight(null);
+          }}
+          className="h-9 min-w-64 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+        >
+          <option value="">
+            {locationsLoading ? "Loading locations…" : "Select a location"}
+          </option>
+          {locations.map((location) => (
+            <option key={location.id} value={location.id}>
+              {location.name}
+            </option>
+          ))}
+        </select>
+        <Button
+          size="sm"
+          onClick={() => void (preflight ? startImport() : saveLocation())}
+          disabled={
+            checking ||
+            submitting ||
+            running ||
+            locationsLoading ||
+            !locationId ||
+            (preflight ? !locationSaved || selectedIds.length === 0 : false)
+          }
+        >
+          {checking || submitting ? (
+            <LoaderIcon className="mr-2 h-3.5 w-3.5 animate-spin" />
+          ) : preflight ? (
+            <PlayIcon className="mr-2 h-3.5 w-3.5" />
+          ) : (
+            <SaveIcon className="mr-2 h-3.5 w-3.5" />
+          )}
+          {actionLabel}
+        </Button>
+      </div>
+      {/* Shown for the whole time a check is outstanding, saving the location
+          included. Gating this on `!busy` left the card silent for the whole
+          crawl, so the button looked stuck rather than busy. */}
+      {checking && (
         <p
           aria-live="polite"
           className="my-3 flex items-center gap-1.5 text-xs text-muted-foreground"
         >
-          Reading every WooCommerce product and validating it against Shopify…
+          Checking products…
         </p>
+      )}
+      {creditBlock && (
+        <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <p className="font-medium">
+            Needs {creditBlock.required}, you have {creditBlock.available}.
+          </p>
+          <p className="mt-1">
+            {creditBlock.required > creditBlock.available
+              ? `Deselect ${creditBlock.required - creditBlock.available} or add credits.`
+              : "Enough credits — try again."}
+          </p>
+          {creditBlock.alreadyOwned > 0 && (
+            <p className="mt-1 text-amber-800/80">
+              {creditBlock.alreadyOwned} already migrated earlier — free.
+            </p>
+          )}
+        </div>
       )}
       {preflight && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
