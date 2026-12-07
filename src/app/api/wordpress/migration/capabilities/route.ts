@@ -1,11 +1,20 @@
-import {
-  fetchWordPressPluginPage,
-  getWordPressSourceConnection,
-} from "@/lib/wordpress-connector";
 import { requireUser } from "@/lib";
-import { unstable_cache } from "next/cache";
+import { detectCapabilities } from "@/lib/wp-capabilities";
 import { NextRequest, NextResponse } from "next/server";
 
+/**
+ * Reports what the source site can do, so the setup checklist can be derived
+ * from the site rather than only from what the merchant said.
+ *
+ * The merchant's WooCommerce answer is passed through as `wooCommerce`; when it
+ * disagrees with the site, `mismatch` is true and the caller should show the
+ * detected value instead. That keeps a wrong guess from silently leading to a
+ * migration of store resources the site cannot supply.
+ *
+ * `reachable: false` with `wooCommerce: null` is a normal state before the
+ * plugin is installed — the add-project screen calls this to show progress, not
+ * to gate it.
+ */
 export async function GET(req: NextRequest) {
   const projectName = req.headers.get("x-projectName");
   const { user, error } = await requireUser();
@@ -16,37 +25,15 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
 
-  const connection = await getWordPressSourceConnection({
+  const claimed = req.nextUrl.searchParams.get("wooCommerce");
+
+  const detected = await detectCapabilities({
     userId: user.id,
     projectName,
+    claimedWooCommerce: claimed === null ? undefined : claimed === "true",
   });
-  if (!connection)
-    return NextResponse.json(
-      { message: "Connected WordPress source not found" },
-      { status: 404 },
-    );
 
-  const load = unstable_cache(
-    () =>
-      fetchWordPressPluginPage({
-        connection,
-        path: "capabilities",
-      }),
-    ["wp-capabilities", connection.id],
-    { revalidate: 60 * 60, tags: [`wp-capabilities:${connection.id}`] },
-  );
-
-  try {
-    return NextResponse.json(await load(), {
-      headers: { "Cache-Control": "private, max-age=300" },
-    });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        message:
-          err instanceof Error ? err.message : "Unable to load capabilities",
-      },
-      { status: 502 },
-    );
-  }
+  return NextResponse.json(detected, {
+    headers: { "Cache-Control": "private, max-age=60" },
+  });
 }

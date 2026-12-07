@@ -119,6 +119,24 @@ export function decodeEntities(input: string): string {
 }
 
 /**
+ * Reads a WordPress text field that may be REST-shaped (`{ raw | rendered }`)
+ * or a plain scalar (MMC connector, WooCommerce).
+ */
+export function readRendered(
+  record: Record<string, unknown>,
+  field: string,
+): string {
+  const value = record[field];
+
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const shaped = value as Record<string, unknown>;
+    return decodeEntities(String(shaped.rendered ?? shaped.raw ?? ""));
+  }
+
+  return decodeEntities(String(value ?? ""));
+}
+
+/**
  * Strips both legacy image-proxy forms the app has produced over time:
  * path suffix (`…jpg/adapt/800x800`) and query param (`…jpg?adapt=800`).
  */

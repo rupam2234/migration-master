@@ -9,6 +9,11 @@ import { checkSelectedRecords } from "@/lib/import-catalog";
 import { getImportResource } from "@/lib/import-resources";
 import { normalizeItemIds } from "@/lib/credit-ownership";
 import { previewImportCredits } from "@/lib/import-credits";
+import {
+  parseReplacements,
+  rewritePayloadHtml,
+  type ContentReplacement,
+} from "@/lib/migration-foundation";
 import { NextRequest, NextResponse } from "next/server";
 
 /**
@@ -134,64 +139,72 @@ export async function POST(
         { status: 409 },
       );
     locationId = saved;
+  }
 
-    try {
-      // Reads the same cached catalogue the preflight check uses, and validates only
-      // the selected ids. A cache miss walks the store once, not once per route.
-      const checked = await checkSelectedRecords(source, resource.key, itemIds);
-      const missing = itemIds.filter((id) => !checked.has(id));
-      const invalid = itemIds.filter((id) => {
-        const entry = checked.get(id);
-        return entry && !entry.validation.valid;
-      });
-      if (missing.length || invalid.length) {
-        return NextResponse.json(
-          {
-            message: `Selection contains missing or invalid ${resource.labelPlural}`,
-            missing,
-            invalid,
+  try {
+    // Reads the same cached catalogue the preflight check uses, and validates only
+    // the selected ids. A cache miss walks the store once, not once per route.
+    const checked = await checkSelectedRecords(source, resource.key, itemIds);
+    const missing = itemIds.filter((id) => !checked.has(id));
+    const invalid = itemIds.filter((id) => {
+      const entry = checked.get(id);
+      return entry && !entry.validation.valid;
+    });
+    if (missing.length || invalid.length) {
+      return NextResponse.json(
+        {
+          message: `Selection contains missing or invalid ${resource.labelPlural}`,
+          missing,
+          invalid,
+        },
+        { status: 422 },
+      );
+    }
+    const selected = itemIds.map((id) => checked.get(id)!);
+
+    // Cost is measured before any work starts and the import is refused if the
+    // balance cannot cover it, exactly as the export pipeline does. The user
+    // deselects items or buys credits and retries; nothing is started and then
+    // left half-finished. Records migrated before cost nothing, so re-importing
+    // them never blocks an import.
+    const credits = await previewImportCredits({
+      userId: user.id,
+      project: projectName,
+      itemIds,
+      resource: resource.key,
+    });
+    if (!credits.affordable)
+      return NextResponse.json(
+        {
+          message: `Insufficient credits. Required: ${credits.billable}, Available: ${credits.balance}`,
+          reason: "INSUFFICIENT_CREDITS",
+          credits: {
+            ...credits,
+            shortfall: credits.billable - credits.balance,
           },
-          { status: 422 },
-        );
-      }
-      const selected = itemIds.map((id) => checked.get(id)!);
+        },
+        { status: 402 },
+      );
 
-      // Cost is measured before any work starts and the import is refused if the
-      // balance cannot cover it, exactly as the export pipeline does. The user
-      // deselects items or buys credits and retries; nothing is started and then
-      // left half-finished. Records migrated before cost nothing, so re-importing
-      // them never blocks an import.
-      const credits = await previewImportCredits({
-        userId: user.id,
-        project: projectName,
-        itemIds,
-        resource: resource.key,
-      });
-      if (!credits.affordable)
-        return NextResponse.json(
-          {
-            message: `Insufficient credits. Required: ${credits.billable}, Available: ${credits.balance}`,
-            reason: "INSUFFICIENT_CREDITS",
-            credits: {
-              ...credits,
-              shortfall: credits.billable - credits.balance,
-            },
-          },
-          { status: 402 },
-        );
-
-      const blogId = String(body?.blogId ?? "").trim();
-      const created = [];
-      for (let index = 0; index < selected.length; index += BATCH_SIZE) {
-        const batch = selected.slice(index, index + BATCH_SIZE);
-        created.push(
-          await createShopifyImportJob({
-            connectionId: String(destination.id),
-            channelSecret,
-            resource: resource.key,
-            items: batch.map((entry) => ({
-              externalId: entry.record.sourceId,
-              payload: {
+    const blogId = String(body?.blogId ?? "").trim();
+    // Content migrated from an earlier Shopify store carries that store's
+    // absolute links, so the merchant's find/replace runs here — on the SaaS
+    // side, where the setting lives — rather than in the connector.
+    const replacements: ContentReplacement[] = parseReplacements(
+      destination?.destination_credentials?.contentReplacements,
+    );
+    const created = [];
+    for (let index = 0; index < selected.length; index += BATCH_SIZE) {
+      const batch = selected.slice(index, index + BATCH_SIZE);
+      created.push(
+        await createShopifyImportJob({
+          connectionId: String(destination.id),
+          channelSecret,
+          resource: resource.key,
+          items: batch.map((entry) => ({
+            externalId: entry.record.sourceId,
+            payload: rewritePayloadHtml(
+              {
                 ...entry.record.payload,
                 // The inventory location is a Shopify-side setting, not a source
                 // field, so it is attached here rather than normalised in.
@@ -199,31 +212,32 @@ export async function POST(
                 // Articles carry their destination blog the same way.
                 ...(blogId ? { blogId } : {}),
               } as Record<string, unknown>,
-            })),
-          }),
-        );
-      }
-
-      // Processing is driven slice by slice from the browser, so this request
-      // returns the queued jobs immediately. Kicking a tick here as well would
-      // make the click block for the whole duration of a batch, which is what made
-      // the status card sit still and then jump to its final state.
-      const jobs: ShopifyImportJob[] = created.map((job) => job.job);
-
-      return NextResponse.json(
-        { jobs, submitted: selected.length, credits },
-        { status: 202 },
-      );
-    } catch (err) {
-      return NextResponse.json(
-        {
-          message:
-            err instanceof Error
-              ? err.message
-              : `Unable to submit ${resource.labelPlural} import`,
-        },
-        { status: 502 },
+              replacements,
+            ),
+          })),
+        }),
       );
     }
+
+    // Processing is driven slice by slice from the browser, so this request
+    // returns the queued jobs immediately. Kicking a tick here as well would
+    // make the click block for the whole duration of a batch, which is what made
+    // the status card sit still and then jump to its final state.
+    const jobs: ShopifyImportJob[] = created.map((job) => job.job);
+
+    return NextResponse.json(
+      { jobs, submitted: selected.length, credits },
+      { status: 202 },
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        message:
+          err instanceof Error
+            ? err.message
+            : `Unable to submit ${resource.labelPlural} import`,
+      },
+      { status: 502 },
+    );
   }
 }

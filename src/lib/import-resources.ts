@@ -67,8 +67,9 @@ export type ImportResourceConfig = {
  * set of records: once to download a file, again to write them into Shopify.
  * `articles` therefore bills as `posts` and `collections` as `categories`,
  * because that is what the export pipeline records for the same WordPress data.
- * The CSV export does not support pages, customers, coupons or orders in this
- * direction at all, so those use their own key with nothing to collide with.
+ * `pages` matches its own key for the same reason. The CSV export does not
+ * support customers, coupons or orders in this direction at all, so those use
+ * their own key with nothing to collide with.
  */
 const RESOURCE_LIST: ImportResourceConfig[] = [
   {

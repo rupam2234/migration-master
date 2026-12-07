@@ -5,7 +5,6 @@ import {
   CheckIcon,
   CircleDashedIcon,
   LoaderIcon,
-  MapPinIcon,
   PlayIcon,
   SaveIcon,
   TriangleAlertIcon,
@@ -90,29 +89,25 @@ function Step({
   meta?: string;
 }) {
   return (
-    <li className="flex items-center gap-2">
+    <li
+      className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] leading-tight ${
+        state === "pending" ? "text-muted-foreground/50" : "text-foreground"
+      }`}
+    >
       {state === "active" ? (
-        <LoaderIcon className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+        <LoaderIcon className="h-3 w-3 shrink-0 animate-spin text-primary" />
       ) : state === "done" ? (
-        <CheckIcon className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        <CheckIcon className="h-3 w-3 shrink-0 text-emerald-600" />
       ) : state === "warning" ? (
-        <TriangleAlertIcon className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+        <TriangleAlertIcon className="h-3 w-3 shrink-0 text-amber-600" />
       ) : state === "failed" ? (
-        <TriangleAlertIcon className="h-3.5 w-3.5 shrink-0 text-red-600" />
+        <TriangleAlertIcon className="h-3 w-3 shrink-0 text-red-600" />
       ) : (
-        <CircleDashedIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/40" />
+        <CircleDashedIcon className="h-3 w-3 shrink-0 text-muted-foreground/40" />
       )}
-      <span
-        className={
-          state === "pending" ? "text-muted-foreground/50" : "text-foreground"
-        }
-      >
-        {label}
-      </span>
+      <span className="truncate">{label}</span>
       {meta ? (
-        <span className="ml-auto tabular-nums text-muted-foreground">
-          {meta}
-        </span>
+        <span className="tabular-nums text-muted-foreground">{meta}</span>
       ) : null}
     </li>
   );
@@ -172,6 +167,8 @@ export function ShopifyDirectImportPanel({
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollGeneration = useRef(0);
   const preflightGeneration = useRef(0);
+  const preflightKey = `${projectName}:${resource.key}`;
+  const preflightKeyRef = useRef<string | null>(null);
   // Mirrors `active` for the polling loop, which must read the current value
   // without being re-created (and re-subscribed) on every tab switch.
   const isActive = useRef(active);
@@ -182,11 +179,17 @@ export function ShopifyDirectImportPanel({
 
   useEffect(() => {
     pollGeneration.current += 1;
-    preflightGeneration.current += 1;
+    // Invalidate in-flight checks only when the resource actually changes. A
+    // StrictMode remount re-runs this with the same key, and bumping there would
+    // strand the response it is already waiting on.
+    if (preflightKeyRef.current !== preflightKey) {
+      preflightKeyRef.current = preflightKey;
+      preflightGeneration.current += 1;
+    }
     return () => {
       if (pollTimer.current) clearTimeout(pollTimer.current);
     };
-  }, [projectName, resource.key]);
+  }, [preflightKey]);
 
   /**
    * Reads the checked catalog.
@@ -203,8 +206,7 @@ export function ShopifyDirectImportPanel({
    */
   const loadPreflight = useCallback(async () => {
     const generation = preflightGeneration.current;
-    const key = `${projectName}:${resource.key}`;
-    const existing = preflightInflight.current.get(key);
+    const existing = preflightInflight.current.get(preflightKey);
     if (existing) return existing;
 
     setPreflightBusy(true);
@@ -230,13 +232,15 @@ export function ShopifyDirectImportPanel({
           );
         }
       } finally {
-        preflightInflight.current.delete(key);
-        if (generation === preflightGeneration.current) setPreflightBusy(false);
+        preflightInflight.current.delete(preflightKey);
+        // Unconditional: a superseded check must still hand the card back, or the
+        // spinner outlives the request and the panel looks stuck.
+        setPreflightBusy(false);
       }
     })();
-    preflightInflight.current.set(key, request);
+    preflightInflight.current.set(preflightKey, request);
     return request;
-  }, [projectName, resource.key, resource.labelPlural]);
+  }, [preflightKey, projectName, resource.key, resource.labelPlural]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -559,6 +563,17 @@ export function ShopifyDirectImportPanel({
     0,
   );
   const imageTarget = expectedImages > 0 ? expectedImages : sourceImages;
+  // Built once so the visible line and its tooltip can never disagree.
+  const countsText = [
+    `${succeeded} created`,
+    `${updated} existing`,
+    `${skipped} unchanged`,
+    `${failed} failed`,
+    imageTarget > 0 ? `${attachedImages}/${imageTarget} images` : null,
+    verifying > 0 ? `${verifying} processing` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const titleFor = (sourceId: string) =>
     checkedById.get(sourceId)?.title || `${resource.label} ${sourceId}`;
 
@@ -645,22 +660,14 @@ export function ShopifyDirectImportPanel({
             : `Save & check ${resource.labelPlural}`;
 
   return (
-    <section className="space-y-1">
-      <div className="flex items-center gap-2">
-        <MapPinIcon className="h-4 w-4 text-primary" />
-        <h2 className="text-sm font-semibold">
-          Direct Shopify {resource.labelPlural} import
-        </h2>
-      </div>
+    <section className="min-w-0">
+      <h2 className="text-sm font-semibold">
+        Direct Shopify {resource.labelPlural} import
+      </h2>
       <p className="text-xs text-muted-foreground">{resource.blurb}</p>
-      {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
-      {/* The controls are always rendered. Swapping them for a skeleton while the
-          locations load made the card look empty for a beat and then pop the
-          button in, which read as the app being stuck. They are simply disabled
-          until there is something to choose. */}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {/* Only products carry stock, so no other resource shows a location
-            picker — and the button below is never gated on one. */}
+      {error && <p className="mt-1.5 text-[11px] text-red-600">{error}</p>}
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {resource.requiresLocation && (
           <select
             value={locationId}
@@ -670,13 +677,11 @@ export function ShopifyDirectImportPanel({
               setLocationSaved(false);
               setCreditBlock(null);
               setError(null);
-              // Discard any check still in flight: its answer describes the
-              // location the merchant just moved away from.
               preflightGeneration.current += 1;
               setPreflightBusy(false);
               setPreflight(null);
             }}
-            className="h-9 min-w-64 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+            className="h-8 min-w-64 rounded-md border bg-background px-2.5 text-xs disabled:opacity-60"
           >
             <option value="">
               {locationsLoading ? "Loading locations…" : "Select a location"}
@@ -688,14 +693,13 @@ export function ShopifyDirectImportPanel({
             ))}
           </select>
         )}
-        {/* Posts have to land in a blog and there is no default, so this is a
-            real requirement rather than a preference. */}
+
         {resource.requiresBlog && (
           <select
             value={blogId}
             disabled={checking || blogs.length === 0}
             onChange={(event) => setBlogId(event.target.value)}
-            className="h-9 min-w-56 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+            className="h-8 min-w-56 rounded-md border bg-background px-2.5 text-xs disabled:opacity-60"
           >
             <option value="">
               {blogs.length === 0 ? "Loading blogs…" : "Select a blog"}
@@ -734,19 +738,19 @@ export function ShopifyDirectImportPanel({
           {actionLabel}
         </Button>
       </div>
-      {/* Shown for the whole time a check is outstanding, saving the location
-          included. Gating this on `!busy` left the card silent for the whole
-          crawl, so the button looked stuck rather than busy. */}
+
       {checking && (
-        <p
+        <span
           aria-live="polite"
-          className="my-3 flex items-center gap-1.5 text-xs text-muted-foreground"
+          className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
         >
+          <LoaderIcon className="h-3 w-3 animate-spin" />
           Checking {resource.labelPlural}…
-        </p>
+        </span>
       )}
+
       {creditBlock && (
-        <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
           <p className="font-medium">
             Needs {creditBlock.required}, you have {creditBlock.available}.
           </p>
@@ -762,16 +766,21 @@ export function ShopifyDirectImportPanel({
           )}
         </div>
       )}
+
       {preflight && (
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span>{preflight.counts.valid} ready</span>
           <span>{preflight.counts.invalid} blocked</span>
           <span>{selectedIds.length} selected</span>
         </div>
       )}
+
       {batchStarted && (
-        <div aria-live="polite" className="mt-3 rounded-md border p-3">
-          <ul className="space-y-1.5 text-xs">
+        <div
+          aria-live="polite"
+          className="mt-2 min-w-0 rounded-md border p-2.5"
+        >
+          <ul className="flex flex-wrap items-center gap-1">
             <Step
               state={stepPrepare}
               label={`Preparing your ${resource.labelPlural} batch`}
@@ -779,7 +788,7 @@ export function ShopifyDirectImportPanel({
             />
             <Step
               state={stepQueue}
-              label="Batch accepted by Shopify"
+              label="Batch accepted"
               meta={stepQueue === "active" ? "starting" : undefined}
             />
             {/* The write row is named from the resource's own stage, so a page
@@ -787,22 +796,18 @@ export function ShopifyDirectImportPanel({
                 only appears for resources that carry images. */}
             <Step
               state={stepCreate}
-              label={`Writing ${resource.labelPlural} to Shopify`}
-              meta={
-                total > 0
-                  ? `${recordsDone}/${total} ${resource.labelPlural}`
-                  : undefined
-              }
+              label={`Writing ${resource.labelPlural}`}
+              meta={total > 0 ? `${recordsDone}/${total}` : undefined}
             />
             {resource.tracksImages && (
               <Step
                 state={stepMedia}
-                label="Attaching images, variants and collections"
+                label="Attaching media"
                 meta={
                   imageTarget > 0
-                    ? `${attachedImages}/${imageTarget} images`
+                    ? `${attachedImages}/${imageTarget}`
                     : total > 0
-                      ? `${mediaDone}/${total} ${resource.labelPlural}`
+                      ? `${mediaDone}/${total}`
                       : undefined
                 }
               />
@@ -817,36 +822,38 @@ export function ShopifyDirectImportPanel({
               }
             />
           </ul>
-          <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className={`h-full rounded-full transition-[width] duration-500 ease-out ${
-                failed > 0 ? "bg-amber-500" : "bg-primary"
-              }`}
-              style={{ width: `${finished ? 100 : percent}%` }}
-            />
+          <div className="mt-2 space-y-1">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full rounded-full transition-[width] duration-500 ease-out ${
+                  failed > 0 ? "bg-amber-500" : "bg-primary"
+                }`}
+                style={{ width: `${finished ? 100 : percent}%` }}
+              />
+            </div>
+            {/* Each readout owns its own line and truncates, so a long status can
+                never widen the card or spill out of it. */}
+            <div className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+              {(submitting || ticking) && (
+                <span className="flex min-w-0 items-center gap-1">
+                  <LoaderIcon className="h-3 w-3 shrink-0 animate-spin" />
+                  <span className="truncate">{workingLabel}</span>
+                </span>
+              )}
+              {(finished || processed > 0) && (
+                <span className="min-w-0 truncate" title={countsText}>
+                  {countsText}
+                </span>
+              )}
+            </div>
           </div>
-          {(submitting || ticking) && (
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-              <LoaderIcon className="h-3 w-3 animate-spin" />
-              {workingLabel}
-            </p>
-          )}
-          {(finished || processed > 0) && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {succeeded} created · {updated} already in Shopify · {skipped}{" "}
-              unchanged · {failed} failed
-              {imageTarget > 0
-                ? ` · ${attachedImages}/${imageTarget} images attached`
-                : ""}
-              {verifying > 0 ? ` · ${verifying} still processing` : ""}
-            </p>
-          )}
           {failedItems.length > 0 && (
-            <ul className="mt-2 space-y-1 text-xs text-red-600">
+            <ul className="mt-1.5 space-y-0.5 text-[11px] text-red-600">
               {failedItems.slice(0, 3).map((item) => (
                 <li
                   key={`${item.jobId}-${item.externalId}`}
-                  className="break-words"
+                  className="truncate"
+                  title={`${titleFor(item.externalId)}: ${item.error ?? "Import failed"}`}
                 >
                   {titleFor(item.externalId)}: {item.error ?? "Import failed"}
                 </li>
@@ -859,7 +866,7 @@ export function ShopifyDirectImportPanel({
             </ul>
           )}
           {firstWarning && (
-            <p className="mt-2 break-words text-xs text-amber-700">
+            <p className="mt-1.5 truncate text-[11px] text-amber-700">
               {warnedItems.length} {resource.labelPlural} created with warnings
               — {titleFor(firstWarning.externalId)}: {firstWarning.error}
             </p>

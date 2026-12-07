@@ -205,18 +205,32 @@ add_action('admin_init', 'mmc_admin_init');
 add_action('admin_init', 'mmc_maybe_bootstrap_connection');
 add_action('rest_api_init', 'mmc_register_routes');
 
-function mmc_maybe_bootstrap_connection() {
-    if (!is_admin()) {
-        return;
-    }
+/**
+ * Registers the plugin and, when it ships pre-configured, connects immediately.
+ *
+ * Activation is the moment the merchant has already installed and enabled the
+ * plugin, so it is the only point where connecting needs no further action from
+ * them. Previously the bootstrap only ran when the settings page happened to be
+ * visited, so a merchant who installed the zip and left still showed as
+ * disconnected — which read as the plugin not having worked.
+ */
+function mmc_on_activation() {
+    mmc_bootstrap_from_install_config();
 
-    global $pagenow;
-    $page = $_GET['page'] ?? '';
+    // Creates the WooCommerce REST keys the export endpoints authenticate with.
+    // Generated here as well as during connect so a site without WooCommerce
+    // simply produces nothing rather than failing activation.
+    mmc_get_or_create_woocommerce_keys();
+}
+register_activation_hook(__FILE__, 'mmc_on_activation');
 
-    if ($pagenow !== 'options-general.php' || $page !== 'migration-master-connector') {
-        return;
-    }
-
+/**
+ * Connects using the app URL and token baked into mmc-config.json, if present.
+ *
+ * Idempotent: a site already connected is left alone, so it is safe to call from
+ * both activation and an admin page view.
+ */
+function mmc_bootstrap_from_install_config() {
     $install_config = mmc_read_install_config();
 
     if (empty($install_config['auto_connect']) || empty($install_config['connection_token']) || empty($install_config['app_url'])) {
@@ -242,11 +256,34 @@ function mmc_maybe_bootstrap_connection() {
     $result = mmc_attempt_connect(mmc_get_settings());
 
     if (is_wp_error($result)) {
+        // Not fatal: the settings are saved, so the merchant can retry from the
+        // settings page or the next admin page view. The error is surfaced there
+        // rather than shown here, where there is no UI.
         mmc_update_settings(array(
             'connection_state' => 'DISCONNECTED',
             'last_error' => $result->get_error_message(),
         ));
     }
+}
+
+/**
+ * Fallback for sites that installed the plugin before it shipped pre-configured,
+ * or whose activation hook could not reach the app (a firewall blocking outbound
+ * requests, for example). Retries quietly whenever the settings page is opened.
+ */
+function mmc_maybe_bootstrap_connection() {
+    if (!is_admin()) {
+        return;
+    }
+
+    global $pagenow;
+    $page = $_GET['page'] ?? '';
+
+    if ($pagenow !== 'options-general.php' || $page !== 'migration-master-connector') {
+        return;
+    }
+
+    mmc_bootstrap_from_install_config();
 }
 
 function mmc_render_settings_page() {
@@ -520,6 +557,12 @@ function mmc_rest_ping() {
 
 function mmc_rest_capabilities() {
     $woocommerce_active = class_exists('WooCommerce');
+
+    // Feature flags describe what the SaaS may actually read, so they are keyed
+    // off WooCommerce rather than hardcoded. Orders, customers and coupons live
+    // in the store, not in WordPress: without WooCommerce the corresponding
+    // endpoints are unreachable, so reporting them available would send the
+    // merchant through setup for data we cannot read.
     $features = array(
         'posts' => true,
         'pages' => true,
@@ -529,9 +572,9 @@ function mmc_rest_capabilities() {
         'variations' => $woocommerce_active,
         'productImages' => $woocommerce_active,
         'seo' => true,
-        'orders' => false,
-        'customers' => false,
-        'coupons' => false,
+        'orders' => $woocommerce_active,
+        'customers' => $woocommerce_active,
+        'coupons' => $woocommerce_active,
     );
 
     return rest_ensure_response(array(

@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { ArrowRight, Eye, EyeOff, ShoppingBag } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Container } from "@/components";
 
 export default function Main() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -96,7 +98,7 @@ export default function Main() {
               </label>
               <button
                 type="button"
-                onClick={() => sendPromptForgotPassword()}
+                onClick={() => router.push("/auth/forgot-password")}
                 className="text-xs text-gray-400 transition hover:text-gray-600"
               >
                 Forgot password?
@@ -159,6 +161,4 @@ export default function Main() {
   );
 }
 
-function sendPromptForgotPassword() {
-  // placeholder action - wire up to a password reset flow
-}
+

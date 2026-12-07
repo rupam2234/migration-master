@@ -8,8 +8,6 @@ interface Props {
 }
 
 export async function POST(request: Request) {
-  const redisClient = await getRedisClient();
-
   const sessionId = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 60 min access window
 
@@ -20,6 +18,11 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Resolve the Redis client inside the try block so a missing/broken
+    // Upstash configuration is caught and logged instead of throwing
+    // an unhandled 500.
+    const redisClient = await getRedisClient();
+
     const result = await pool.query(
       `SELECT id, name, email, password_hash FROM users WHERE email = $1`,
       [email],
@@ -52,7 +55,12 @@ export async function POST(request: Request) {
 
     return Response.json({ message: "Signed in" }, { status: 200 });
   } catch (error: any) {
-    console.error(error);
-    return Response.json({ message: "Something went wrong" }, { status: 500 });
+    // Log the real error with context server-side for triage, but keep the
+    // client-facing message generic so no secrets or internals leak.
+    console.error("Sign-in failed:", error?.message ?? error);
+    return Response.json(
+      { message: "Something went wrong. Please try again." },
+      { status: 500 },
+    );
   }
 }

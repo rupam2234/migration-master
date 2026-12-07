@@ -406,6 +406,7 @@ const SHOPIFY_TO_WP_RESOURCES: ShopifyResources[] = [
 const WP_TO_SHOPIFY_RESOURCES: WordPressResource[] = [
   "products",
   "posts",
+  "pages",
   "categories",
 ];
 
@@ -430,6 +431,7 @@ export function isSupportedExportResource(
  * records onto Shopify's architecture:
  * - products → native product CSV (incl. `Metafield:` columns and tags)
  * - posts → blog-post CSV (Matrixify-compatible)
+ * - pages → online-store page CSV (Matrixify-compatible)
  * - categories → collections CSV (Matrixify-compatible)
  */
 export function generateShopifyCSV(

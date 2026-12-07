@@ -19,6 +19,14 @@ export type SourceConnection = {
   token: string;
   wooConsumerKey?: string;
   wooConsumerSecret?: string;
+  /**
+   * WooCommerce presence as reported by the plugin when it connected.
+   *
+   * Recorded at connect time from the site itself, so it is available
+   * immediately — no round trip needed. Preferred over the questionnaire's
+   * guess, and used as the fallback when the capabilities probe is unreachable.
+   */
+  wooCommerceActive?: boolean;
 };
 
 /** One ownership-checked lookup, shared by source APIs. */
@@ -57,6 +65,10 @@ export async function getWordPressSourceConnection(input: {
     wooConsumerSecret:
       typeof credentials?.wooConsumerSecret === "string"
         ? credentials.wooConsumerSecret
+        : undefined,
+    wooCommerceActive:
+      typeof credentials?.wooCommerceActive === "boolean"
+        ? credentials.wooCommerceActive
         : undefined,
   };
 }

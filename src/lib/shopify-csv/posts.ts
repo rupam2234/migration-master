@@ -6,7 +6,7 @@ import {
   toCsv,
   toHandle,
   toTagList,
-  decodeEntities,
+  readRendered,
 } from "./csv-utils";
 import {
   collectMetafieldHeaders,
@@ -95,18 +95,6 @@ export function blogPostsCsv(items: Array<Record<string, unknown>>): string {
   }
 
   return toCsv(headers, rows);
-}
-
-/** Reads REST-shaped (`{ raw | rendered }`) or plain scalar text fields. */
-function readRendered(item: Record<string, unknown>, field: string): string {
-  const value = item[field];
-
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const shaped = value as Record<string, unknown>;
-    return decodeEntities(String(shaped.rendered ?? shaped.raw ?? ""));
-  }
-
-  return decodeEntities(String(value ?? ""));
 }
 
 /**
