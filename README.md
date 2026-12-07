@@ -38,6 +38,19 @@ CSV wrangling and broken image links that come with doing it by hand.
 
 No plugin installation or manual export/import required.
 
+## Shopify connector integration
+
+The Shopify OAuth and Admin GraphQL layer lives in the separate repository:
+
+https://github.com/rupam2234/migration-master-connector
+
+It is deployed independently at `https://shopify.migrationmaster.online`. The main
+Migration Master repository connects to it through `SHOPIFY_CONNECTOR_URL`; do not
+copy the Shopify app into this repository. Both applications use the shared Neon
+`migration_connections` record for project/channel state. Signed connector status
+checks are sent server-to-server using the per-project channel secret, which is
+never returned to the browser.
+
 ## Pricing
 
 See current plans at [migrationmaster.online/#pricing](https://migrationmaster.online/#pricing).

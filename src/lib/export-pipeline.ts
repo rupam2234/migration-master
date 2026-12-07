@@ -19,7 +19,12 @@ import { getSnapshot, itemId, readSnapshotPage } from "./snapshots";
 import { generateWXR, type WXRConfig } from "./wxr_generator";
 import { generateShopifyCsv } from "./shopify-csv";
 import type { ShopifyResources, WordPressResource } from "./sharedResources";
-import { hasSufficientCredits, deductCreditsForExport } from "./payment-utils";
+import {
+  claimItemOwnership,
+  getOwnedItemIds,
+  quoteOwnedCredits,
+} from "./credit-ownership";
+import { deductCreditsForExport } from "./payment-utils";
 
 /** Single batch size for uploads + transforms. One job process call = one batch. */
 export const PIPELINE_BATCH_SIZE = 150;
@@ -27,11 +32,7 @@ export const PIPELINE_BATCH_SIZE = 150;
 export type ExportDirection = "shopify_to_wp" | "wp_to_shopify";
 
 export type PipelineStatus =
-  | "PROCESSING"
-  | "QUEUED"
-  | "READY"
-  | "FAILED"
-  | "PAID";
+  "PROCESSING" | "QUEUED" | "READY" | "FAILED" | "PAID";
 
 /** One export job. Persisted in Neon. */
 export interface PipelineJobRow {
@@ -141,7 +142,7 @@ export async function createPipelineJob(
       input.resource,
       input.resource_label,
       input.initialStatus ?? "PROCESSING",
-       input.totalItems,
+      input.totalItems,
       input.totalBatches,
       input.cfg ? JSON.stringify(input.cfg) : null,
       input.snapshotId ?? null,
@@ -271,19 +272,13 @@ async function claimBatchOwnership(
   job: PipelineJobRow,
   records: any[],
 ): Promise<void> {
-  const itemIds = Array.from(
-    new Set(records.map((record) => itemId(record).trim()).filter(Boolean)),
-  );
-  if (itemIds.length === 0) return;
-
-  await pool.query(
-    `INSERT INTO exported_item_ownership
-      (user_id, project, direction, resource, item_id, first_job_id)
-     SELECT $1, $2, $3, $4, item_id, $5
-     FROM UNNEST($6::text[]) AS item_id
-     ON CONFLICT (user_id, project, direction, resource, item_id) DO NOTHING`,
-    [job.user_id, job.project, job.direction, job.resource, job.id, itemIds],
-  );
+  await claimItemOwnership({
+    userId: job.user_id,
+    project: job.project,
+    scope: { direction: job.direction, resource: job.resource },
+    itemIds: records.map(itemId),
+    jobId: job.id,
+  });
 }
 
 /** Transform a claimed batch and persist its artifact and ownership. */
@@ -326,30 +321,7 @@ export async function processBatch(
   );
 }
 
-
-export async function getOwnedItemIds(input: {
-  userId: string;
-  project: string;
-  direction: ExportDirection;
-  resource: string;
-  itemIds: string[];
-}): Promise<Set<string>> {
-  if (input.itemIds.length === 0) return new Set();
-
-  const owned = new Set<string>();
-  const chunkSize = 1_000;
-  for (let start = 0; start < input.itemIds.length; start += chunkSize) {
-    const chunk = input.itemIds.slice(start, start + chunkSize);
-    const rows = await pool.query(
-      `SELECT item_id FROM exported_item_ownership
-       WHERE user_id = $1 AND project = $2 AND direction = $3 AND resource = $4
-         AND item_id = ANY($5::text[])`,
-      [input.userId, input.project, input.direction, input.resource, chunk],
-    );
-    for (const row of rows) owned.add(String(row.item_id));
-  }
-  return owned;
-}
+export { getOwnedItemIds };
 
 /** Mark the job READY when all parts arrived, so the client can download. */
 export async function finalizeIfComplete(
@@ -357,7 +329,11 @@ export async function finalizeIfComplete(
 ): Promise<PipelineJobRow | null> {
   const current = await getPipelineJobById(jobId);
   if (!current) return null;
-  if (current.status !== "READY" && current.processed_batches >= current.total_batches && current.total_batches > 0) {
+  if (
+    current.status !== "READY" &&
+    current.processed_batches >= current.total_batches &&
+    current.total_batches > 0
+  ) {
     await pool.query(
       `UPDATE export_pipeline_jobs
         SET status = 'READY', updated_at = NOW()
@@ -369,7 +345,9 @@ export async function finalizeIfComplete(
   return getPipelineJobById(jobId);
 }
 
-async function getPipelineJobById(jobId: string): Promise<PipelineJobRow | null> {
+async function getPipelineJobById(
+  jobId: string,
+): Promise<PipelineJobRow | null> {
   const rows = await pool.query(
     `SELECT * FROM export_pipeline_jobs WHERE id = $1`,
     [jobId],
@@ -378,7 +356,10 @@ async function getPipelineJobById(jobId: string): Promise<PipelineJobRow | null>
 }
 
 /** Record a failing job with a message. */
-export async function failPipelineJob(jobId: string, error: unknown): Promise<void> {
+export async function failPipelineJob(
+  jobId: string,
+  error: unknown,
+): Promise<void> {
   await pool.query(
     `UPDATE export_pipeline_jobs
      SET status = 'FAILED',
@@ -408,8 +389,6 @@ export async function getJobPart(
   return row ?? null;
 }
 
-
-
 /* ==================================================================
  * Resource config + CSV generation helpers.
  * ================================================================== */
@@ -421,11 +400,13 @@ const SHOPIFY_TO_WP_RESOURCES: ShopifyResources[] = [
   "pages",
   "customers",
   "orders",
+  "coupons",
 ];
 
 const WP_TO_SHOPIFY_RESOURCES: WordPressResource[] = [
   "products",
   "posts",
+  "pages",
   "categories",
 ];
 
@@ -450,6 +431,7 @@ export function isSupportedExportResource(
  * records onto Shopify's architecture:
  * - products → native product CSV (incl. `Metafield:` columns and tags)
  * - posts → blog-post CSV (Matrixify-compatible)
+ * - pages → online-store page CSV (Matrixify-compatible)
  * - categories → collections CSV (Matrixify-compatible)
  */
 export function generateShopifyCSV(
@@ -458,7 +440,6 @@ export function generateShopifyCSV(
 ): string {
   return generateShopifyCsv(resource, items);
 }
-
 
 /**
  * Seeds a job's source batches directly from a snapshot, so the browser no
@@ -471,14 +452,12 @@ export function generateShopifyCSV(
  *
  * @returns the number of selected records and batches written
  */
-export async function seedJobBatchesFromSnapshot(
-  input: {
-    jobId: string;
-    userId: string;
-    snapshotId: string;
-    selection: SnapshotSelection;
-  },
-): Promise<{ totalItems: number; totalBatches: number }> {
+export async function seedJobBatchesFromSnapshot(input: {
+  jobId: string;
+  userId: string;
+  snapshotId: string;
+  selection: SnapshotSelection;
+}): Promise<{ totalItems: number; totalBatches: number }> {
   const snapshot = await getSnapshot(input.snapshotId, input.userId);
 
   if (!snapshot) {
@@ -607,7 +586,15 @@ export async function createPaidExportJob(input: {
   requiredCredits: number;
   paymentTransactionId?: string;
 }): Promise<{ jobId: string; totalItems: number; totalBatches: number }> {
-  const { userId, project, direction, resource, snapshotId, selection, paymentTransactionId } = input;
+  const {
+    userId,
+    project,
+    direction,
+    resource,
+    snapshotId,
+    selection,
+    paymentTransactionId,
+  } = input;
   const snapshot = await getSnapshot(snapshotId, userId);
   if (!snapshot || snapshot.status !== "READY") {
     throw new Error("A ready snapshot is required to calculate export credits");
@@ -629,20 +616,19 @@ export async function createPaidExportJob(input: {
     }
   }
 
-  const ownedIds = await getOwnedItemIds({
+  const quote = await quoteOwnedCredits({
     userId,
     project,
     direction,
     resource,
     itemIds: selectedIds,
   });
-  const billableCredits = selectedIds.filter((id) => !ownedIds.has(id)).length;
+  const billableCredits = quote.billable;
 
-  if (billableCredits > 0) {
-    const creditCheck = await hasSufficientCredits(userId, billableCredits);
-    if (!creditCheck.hasEnough) {
-      throw new Error(`Insufficient credits. Required: ${billableCredits}, Available: ${creditCheck.currentBalance}`);
-    }
+  if (billableCredits > quote.balance) {
+    throw new Error(
+      `Insufficient credits. Required: ${billableCredits}, Available: ${quote.balance}`,
+    );
   }
 
   const job = await createPipelineJob({
@@ -667,18 +653,18 @@ export async function createPaidExportJob(input: {
   });
 
   if (totalBatches === 0) {
-    throw new Error('No records matched the selection');
+    throw new Error("No records matched the selection");
   }
 
   if (billableCredits > 0) {
     const { success } = await deductCreditsForExport(
       userId,
       job.id,
-      billableCredits
+      billableCredits,
     );
 
     if (!success) {
-      throw new Error('Failed to deduct credits');
+      throw new Error("Failed to deduct credits");
     }
   }
 
@@ -705,9 +691,8 @@ export async function createPaidExportJob(input: {
     `UPDATE export_pipeline_jobs
      SET status = 'QUEUED', updated_at = NOW()
      WHERE id = $1`,
-    [job.id]
+    [job.id],
   );
 
   return { jobId: job.id, totalItems, totalBatches };
 }
-

@@ -1,8 +1,10 @@
-import { pool, requireUser } from "@/lib";
+import {
+  getShopifyConnectorStatus,
+  getShopifyConnectorUrl,
+  pool,
+  requireUser,
+} from "@/lib";
 import { NextRequest, NextResponse } from "next/server";
-
-const SHOPIFY_CONNECTOR_AUTH_URL =
-  "https://shopify.migrationmaster.online/auth/start";
 
 export async function GET(req: NextRequest) {
   const projectName = req.nextUrl.searchParams.get("project");
@@ -64,10 +66,27 @@ export async function GET(req: NextRequest) {
     let connectUrl: string | null = null;
 
     if (!connected && project.id && project.destination_address) {
-      const url = new URL(SHOPIFY_CONNECTOR_AUTH_URL);
+      const url = new URL("/auth/start", getShopifyConnectorUrl());
       url.searchParams.set("shop", project.destination_address);
       url.searchParams.set("connectionId", project.id);
       connectUrl = url.toString();
+    }
+
+    const channelSecret =
+      typeof credentials?.channelSecret === "string"
+        ? credentials.channelSecret
+        : null;
+
+    let connectorStatus = null;
+    if (connected && channelSecret) {
+      try {
+        connectorStatus = await getShopifyConnectorStatus({
+          connectionId: String(project.id),
+          channelSecret,
+        });
+      } catch (error) {
+        console.error("Failed to verify Shopify connector status:", error);
+      }
     }
 
     return NextResponse.json({
@@ -77,6 +96,8 @@ export async function GET(req: NextRequest) {
       status: project.destination_status,
       connected,
       channelProvisioned,
+      connectorUrl: getShopifyConnectorUrl(),
+      connectorStatus,
       connectUrl,
       ...(connected
         ? { credentials: sanitizeCredentials(project.destination_credentials) }

@@ -136,7 +136,7 @@ export default function ShopifyToWpDashboard() {
               Choose what to export from your Shopify store.
             </p>
           </div>
-          
+
           <button
             onClick={refresh}
             disabled={estimatesLoading}

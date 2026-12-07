@@ -86,10 +86,7 @@ export function SelectProject() {
   }, []);
 
   return (
-    <div
-      ref={containerRef}
-      className="relative"
-    >
+    <div ref={containerRef} className="relative">
       <button
         type="button"
         disabled={disabled}
@@ -111,10 +108,7 @@ export function SelectProject() {
       >
         <ProjectLabel project={selectedItem} />
 
-        <ChevronsUpDownIcon
-          size={16}
-          className="shrink-0 text-primary/60"
-        />
+        <ChevronsUpDownIcon size={16} className="shrink-0 text-primary/60" />
       </button>
 
       {open && (
@@ -181,7 +175,9 @@ export function SelectProject() {
 
 function ProjectLabel({ project }: { project?: string }) {
   if (!project) {
-    return <span className="truncate text-primary/50">No project selected</span>;
+    return (
+      <span className="truncate text-primary/50">No project selected</span>
+    );
   }
 
   return (

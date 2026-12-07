@@ -74,7 +74,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const seedingFromSnapshot = typeof snapshotId === "string" && snapshotId.length > 0;
+  const seedingFromSnapshot =
+    typeof snapshotId === "string" && snapshotId.length > 0;
 
   // Credit-based exports are seeded from a ready server-side snapshot.
   // The server uses that snapshot to calculate billable items and seed the job.
@@ -85,7 +86,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(snapshotId)) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      snapshotId,
+    )
+  ) {
     return NextResponse.json(
       { message: "Invalid export snapshot" },
       { status: 400 },
@@ -147,14 +152,18 @@ export async function POST(req: NextRequest) {
       resource,
     });
     if (active) {
-      return NextResponse.json({
-        id: active.id,
-        status: active.status,
-        totalItems: active.total_items,
-        totalBatches: active.total_batches,
-        batchSize: PIPELINE_BATCH_SIZE,
-        message: "This export is already in progress. We’ll keep you updated here.",
-      }, { status: 200 });
+      return NextResponse.json(
+        {
+          id: active.id,
+          status: active.status,
+          totalItems: active.total_items,
+          totalBatches: active.total_batches,
+          batchSize: PIPELINE_BATCH_SIZE,
+          message:
+            "This export is already in progress. We’ll keep you updated here.",
+        },
+        { status: 200 },
+      );
     }
 
     const result = await createPaidExportJob({
@@ -169,19 +178,25 @@ export async function POST(req: NextRequest) {
       paymentTransactionId,
     });
 
-    return NextResponse.json({
-      id: result.jobId,
-      status: "QUEUED",
-      totalItems: result.totalItems,
-      totalBatches: result.totalBatches,
-      batchSize: PIPELINE_BATCH_SIZE,
-    }, { status: 201 });
+    return NextResponse.json(
+      {
+        id: result.jobId,
+        status: "QUEUED",
+        totalItems: result.totalItems,
+        totalBatches: result.totalBatches,
+        batchSize: PIPELINE_BATCH_SIZE,
+      },
+      { status: 201 },
+    );
   } catch (err: any) {
     console.error("Failed to create export job:", err);
 
     if (err?.code === "23505") {
       return NextResponse.json(
-        { message: "This export is already in progress. We’ll keep you updated here." },
+        {
+          message:
+            "This export is already in progress. We’ll keep you updated here.",
+        },
         { status: 409 },
       );
     }
@@ -192,7 +207,10 @@ export async function POST(req: NextRequest) {
     }
     if (message.includes("Snapshot") || message.includes("snapshot")) {
       return NextResponse.json(
-        { message: "Your records are still being prepared. Please try again in a moment." },
+        {
+          message:
+            "Your records are still being prepared. Please try again in a moment.",
+        },
         { status: 409 },
       );
     }
@@ -204,7 +222,9 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { message: "We couldn’t start your export. Please try again in a moment." },
+      {
+        message: "We couldn’t start your export. Please try again in a moment.",
+      },
       { status: 500 },
     );
   }
@@ -243,7 +263,7 @@ export async function GET(req: NextRequest) {
        WHERE j.user_id = $1 AND j.project = $2
        ORDER BY j.created_at DESC`,
       [user.id, shop],
-      { fetchOptions: { priority: "high" } }
+      { fetchOptions: { priority: "high" } },
     );
     return NextResponse.json(jobs, { status: 200 });
   } catch (error: any) {

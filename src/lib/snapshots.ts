@@ -99,7 +99,11 @@ export async function getSnapshot(
   snapshotId: string,
   userId: string,
 ): Promise<SnapshotRow | null> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(snapshotId)) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      snapshotId,
+    )
+  ) {
     return null;
   }
 
@@ -174,7 +178,11 @@ export async function searchSnapshot(
     const items = await readSnapshotPage(snapshotId, page_no);
 
     for (const item of items) {
-      if (JSON.stringify(item ?? {}).toLowerCase().includes(needle)) {
+      if (
+        JSON.stringify(item ?? {})
+          .toLowerCase()
+          .includes(needle)
+      ) {
         matches.push(item);
       }
     }

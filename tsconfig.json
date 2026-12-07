@@ -1,4 +1,4 @@
-{
+﻿{
   "compilerOptions": {
     "lib": [
       "dom",
@@ -37,6 +37,7 @@
   ],
   "exclude": [
     "node_modules",
-    ".next/types"
+    ".next/types",
+    "migration-master-connector"
   ]
 }

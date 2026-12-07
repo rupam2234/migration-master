@@ -1,15 +1,11 @@
 interface EmailTemplateProps {
-    title: string;
-    content: string;
-    footer?: string;
+  title: string;
+  content: string;
+  footer?: string;
 }
 
-export function emailTemplate({
-    title,
-    content,
-    footer,
-}: EmailTemplateProps) {
-    return `
+export function emailTemplate({ title, content, footer }: EmailTemplateProps) {
+  return `
         <!DOCTYPE html>
         <html>
         <head>
@@ -49,8 +45,9 @@ export function emailTemplate({
                         border-top:1px solid #eee;
                         "
                     >
-                        ${footer ??
-        `
+                        ${
+                          footer ??
+                          `
                         <p>© ${new Date().getFullYear()} Migration Master. All rights reserved.</p>
 
                         <p>
@@ -62,7 +59,7 @@ export function emailTemplate({
                             </a>
                         </p>
                         `
-        }
+                        }
                     </td>
                     </tr>
 

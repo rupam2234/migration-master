@@ -21,12 +21,11 @@ export type ResourceEstimateState = "OK" | "UNAVAILABLE" | "DEFERRED";
 
 /** The per-resource shape shared by the estimator API and the asset cards. */
 export interface ResourceEstimate {
-    count: number | null;
-    credits: number | null;
-    state: ResourceEstimateState;
-    /** Human-readable explanation shown as a tooltip when not `OK`. */
-    reason: string | null;
-    /** False when the source returned an approximate (capped) count. */
-    exact: boolean;
+  count: number | null;
+  credits: number | null;
+  state: ResourceEstimateState;
+  /** Human-readable explanation shown as a tooltip when not `OK`. */
+  reason: string | null;
+  /** False when the source returned an approximate (capped) count. */
+  exact: boolean;
 }
-

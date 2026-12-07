@@ -84,7 +84,10 @@ async function requestSnapshotUncached(
   let res = await post();
 
   if (res.status === 409) {
-    const hinted = await res.clone().json().catch(() => null);
+    const hinted = await res
+      .clone()
+      .json()
+      .catch(() => null);
     await new Promise((resolve) =>
       setTimeout(resolve, (hinted?.retryAfter ?? 2) * 1000),
     );
@@ -107,7 +110,10 @@ export async function loadWorkingRows(
     Math.max(1, Math.floor(LOCAL_ROW_LIMIT / SNAPSHOT_PAGE_SIZE)),
   );
 
-  const pages = Array.from({ length: Math.max(0, lastPage - 1) }, (_, i) => i + 2);
+  const pages = Array.from(
+    { length: Math.max(0, lastPage - 1) },
+    (_, i) => i + 2,
+  );
   const collected: any[] = [];
 
   for (let i = 0; i < pages.length; i += PAGE_FETCH_CONCURRENCY) {
@@ -142,6 +148,7 @@ export type OwnershipSummary = {
   selectedCount: number;
   ownedCount: number;
   newCount: number;
+  balance: number;
 };
 
 export async function loadOwnershipSummary(input: {

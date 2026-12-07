@@ -47,7 +47,9 @@ export function toHandle(input: unknown, fallback = "item"): string {
 export function toTagList(input: unknown): string {
   if (Array.isArray(input)) {
     return input
-      .map((tag) => (typeof tag === "object" && tag !== null ? (tag as any).name : tag))
+      .map((tag) =>
+        typeof tag === "object" && tag !== null ? (tag as any).name : tag,
+      )
       .filter((tag) => tag !== null && tag !== undefined && tag !== "")
       .map(String)
       .join(", ");
@@ -59,7 +61,10 @@ export function toTagList(input: unknown): string {
 }
 
 /** First defined candidate — keeps mappers tolerant to Woo vs REST shapes. */
-export function pick(record: Record<string, unknown>, ...keys: string[]): unknown {
+export function pick(
+  record: Record<string, unknown>,
+  ...keys: string[]
+): unknown {
   for (const key of keys) {
     const value = record[key];
     if (value !== undefined && value !== null && value !== "") return value;
@@ -69,10 +74,15 @@ export function pick(record: Record<string, unknown>, ...keys: string[]): unknow
 }
 
 /** Normalises the many WP/HTML status spellings into TRUE/FALSE for Shopify. */
-export function isPublished(record: Record<string, unknown>, ...statusKeys: string[]): boolean {
+export function isPublished(
+  record: Record<string, unknown>,
+  ...statusKeys: string[]
+): boolean {
   const status = String(pick(record, ...statusKeys) ?? "publish").toLowerCase();
 
-  return ["publish", "published", "active", "true", "1", "open"].includes(status);
+  return ["publish", "published", "active", "true", "1", "open"].includes(
+    status,
+  );
 }
 
 /** Strips HTML tags so excerpt/description text is safe in CSV cells. */
@@ -103,7 +113,27 @@ export function decodeEntities(input: string): string {
   return input
     .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (m) => named[m] ?? m)
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)));
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) =>
+      String.fromCodePoint(parseInt(code, 16)),
+    );
+}
+
+/**
+ * Reads a WordPress text field that may be REST-shaped (`{ raw | rendered }`)
+ * or a plain scalar (MMC connector, WooCommerce).
+ */
+export function readRendered(
+  record: Record<string, unknown>,
+  field: string,
+): string {
+  const value = record[field];
+
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const shaped = value as Record<string, unknown>;
+    return decodeEntities(String(shaped.rendered ?? shaped.raw ?? ""));
+  }
+
+  return decodeEntities(String(value ?? ""));
 }
 
 /**

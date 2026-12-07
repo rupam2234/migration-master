@@ -6,7 +6,11 @@ import {
   toHandle,
   toTagList,
 } from "./csv-utils";
-import { collectMetafieldHeaders, metafieldColumns, seoColumns } from "./metafields";
+import {
+  collectMetafieldHeaders,
+  metafieldColumns,
+  seoColumns,
+} from "./metafields";
 
 /**
  * Shopify product-import CSV mapper.
@@ -63,7 +67,10 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
   const rows: unknown[][] = [];
 
   for (const item of items) {
-    const handle = toHandle(pick(item, "handle", "slug", "name", "title"), "product");
+    const handle = toHandle(
+      pick(item, "handle", "slug", "name", "title"),
+      "product",
+    );
     const title = String(pick(item, "title", "name") ?? "");
     const body = String(
       pick(item, "body_html", "description", "content", "body") ?? "",
@@ -89,9 +96,7 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
       (item.lazy_stock as any)?.quantity ??
       "";
     const manageStock =
-      pick(item, "manage_stock") ??
-      (item.lazy_stock as any)?.manage ??
-      false;
+      pick(item, "manage_stock") ?? (item.lazy_stock as any)?.manage ?? false;
 
     const published = isPublished(item, "status", "published");
     const metafields = metafieldColumns(item);
@@ -107,7 +112,9 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
         index === 0 ? title : "",
         index === 0 ? body : "",
         index === 0 ? String(pick(item, "vendor", "shop") ?? "") : "",
-        index === 0 ? String(pick(item, "product_category", "google_category") ?? "") : "",
+        index === 0
+          ? String(pick(item, "product_category", "google_category") ?? "")
+          : "",
         index === 0 ? String(pick(item, "type", "product_type") ?? "") : "",
         index === 0 ? tags : "",
         index === 0 ? (published ? "TRUE" : "FALSE") : "",
@@ -163,7 +170,10 @@ function asNameList(input: unknown): string[] {
     );
   }
   if (typeof input === "string") {
-    return input.split(",").map((s) => s.trim()).filter(Boolean);
+    return input
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
   }
   return [];
 }

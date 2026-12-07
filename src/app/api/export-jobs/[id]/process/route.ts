@@ -36,7 +36,11 @@ export async function POST(
       );
     }
 
-    if (job.status !== "QUEUED" && job.status !== "PAID" && job.status !== "PROCESSING") {
+    if (
+      job.status !== "QUEUED" &&
+      job.status !== "PAID" &&
+      job.status !== "PROCESSING"
+    ) {
       return NextResponse.json(
         { message: "This export is no longer active." },
         { status: 409 },
@@ -46,12 +50,16 @@ export async function POST(
     if (job.status === "QUEUED" || job.status === "PAID") {
       const activated = await activateExportJob(job.id);
       if (!activated) {
-        return NextResponse.json({
-          done: false,
-          queued: true,
-          status: "QUEUED",
-          message: "Your export is safely queued and will begin as soon as capacity is available.",
-        }, { status: 202 });
+        return NextResponse.json(
+          {
+            done: false,
+            queued: true,
+            status: "QUEUED",
+            message:
+              "Your export is safely queued and will begin as soon as capacity is available.",
+          },
+          { status: 202 },
+        );
       }
       job.status = "PROCESSING";
     }
@@ -90,7 +98,10 @@ export async function POST(
   } catch (err: any) {
     console.error("Failed to process batch:", err);
     return NextResponse.json(
-      { message: "We couldn’t complete your export. Your progress is saved; please try again shortly." },
+      {
+        message:
+          "We couldn’t complete your export. Your progress is saved; please try again shortly.",
+      },
       { status: 500 },
     );
   }

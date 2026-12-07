@@ -26,7 +26,8 @@ const ungz = (p) =>
 
 const chunk = (items, size) => {
   const out = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  for (let i = 0; i < items.length; i += size)
+    out.push(items.slice(i, i + size));
   return out;
 };
 
@@ -139,7 +140,11 @@ async function main() {
   );
   const decoded = ungz(page1[0].payload);
   assert("decoded length", decoded.length === 100, String(decoded.length));
-  assert("first record intact", decoded[0].title === "Product 0", decoded[0].title);
+  assert(
+    "first record intact",
+    decoded[0].title === "Product 0",
+    decoded[0].title,
+  );
   assert(
     "compressed smaller",
     page1[0].payload.length < JSON.stringify(decoded).length,
@@ -215,7 +220,11 @@ async function main() {
     [bulk.id],
   );
   const tail = ungz(lastPage[0].payload);
-  assert("last page holds the true tail", tail[0].title === "Bulk 5000", tail[0].title);
+  assert(
+    "last page holds the true tail",
+    tail[0].title === "Bulk 5000",
+    tail[0].title,
+  );
 
   await cleanup();
   console.log("\nAll snapshot smoke tests passed.");

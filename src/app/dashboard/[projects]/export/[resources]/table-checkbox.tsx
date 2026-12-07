@@ -22,4 +22,3 @@ export function TableCheckbox({
     </button>
   );
 }
-

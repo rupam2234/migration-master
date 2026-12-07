@@ -84,19 +84,29 @@ async function job(jobId) {
 }
 
 async function main() {
-  await sql.query(`DELETE FROM export_pipeline_jobs WHERE user_id = $1`, [USER]);
+  await sql.query(`DELETE FROM export_pipeline_jobs WHERE user_id = $1`, [
+    USER,
+  ]);
 
   console.log("1. server-derived seeding finalize (no client counts trusted)");
   const seeded = await createJob();
   await finalizeSeeding(seeded.id, 420, 3);
   const afterSeed = await job(seeded.id);
-  assert("status PROCESSING", afterSeed.status === "PROCESSING", afterSeed.status);
+  assert(
+    "status PROCESSING",
+    afterSeed.status === "PROCESSING",
+    afterSeed.status,
+  );
   assert(
     "counts written",
     afterSeed.total_items === 420 && afterSeed.total_batches === 3,
     `${afterSeed.total_items}/${afterSeed.total_batches}`,
   );
-  assert("uploaded advanced", afterSeed.uploaded_batches === 3, String(afterSeed.uploaded_batches));
+  assert(
+    "uploaded advanced",
+    afterSeed.uploaded_batches === 3,
+    String(afterSeed.uploaded_batches),
+  );
   assert("error cleared", afterSeed.error === null);
 
   console.log("2. empty selection fails with a useful message");
@@ -111,13 +121,22 @@ async function main() {
   );
   assert("no batches", afterEmpty.total_batches === 0);
 
-  console.log("3. legacy upload path still works (idempotent, no double count)");
+  console.log(
+    "3. legacy upload path still works (idempotent, no double count)",
+  );
   const legacy = await createJob();
-  await sql.query(`UPDATE export_pipeline_jobs SET total_batches = 3 WHERE id = $1`, [legacy.id]);
+  await sql.query(
+    `UPDATE export_pipeline_jobs SET total_batches = 3 WHERE id = $1`,
+    [legacy.id],
+  );
 
   await insertJobBatch(legacy.id, 1, [{ id: 1 }]);
   let state = await job(legacy.id);
-  assert("uploaded 1/3", state.uploaded_batches === 1, String(state.uploaded_batches));
+  assert(
+    "uploaded 1/3",
+    state.uploaded_batches === 1,
+    String(state.uploaded_batches),
+  );
   assert("still AWAITING_DATA", state.status === "AWAITING_DATA", state.status);
 
   await insertJobBatch(legacy.id, 1, [{ id: 1 }, { id: 2 }]);
@@ -131,8 +150,16 @@ async function main() {
   await insertJobBatch(legacy.id, 2, [{ id: 3 }]);
   await insertJobBatch(legacy.id, 3, [{ id: 4 }]);
   state = await job(legacy.id);
-  assert("flips to PROCESSING at 3/3", state.status === "PROCESSING", state.status);
-  assert("uploaded 3/3", state.uploaded_batches === 3, String(state.uploaded_batches));
+  assert(
+    "flips to PROCESSING at 3/3",
+    state.status === "PROCESSING",
+    state.status,
+  );
+  assert(
+    "uploaded 3/3",
+    state.uploaded_batches === 3,
+    String(state.uploaded_batches),
+  );
 
   console.log("4. guarded claim: each batch claimed exactly once");
   const claims = new Set();
@@ -152,7 +179,11 @@ async function main() {
     );
     if (rows[0]) claims.add(rows[0].seq);
   }
-  assert("3 distinct claims then none", claims.size === 3, `seqs=${[...claims].join(",")}`);
+  assert(
+    "3 distinct claims then none",
+    claims.size === 3,
+    `seqs=${[...claims].join(",")}`,
+  );
 
   console.log("5. cascade delete removes batches and parts");
   await sql.query(
@@ -161,17 +192,29 @@ async function main() {
      ON CONFLICT (job_id, part_number) DO UPDATE SET content = EXCLUDED.content`,
     [legacy.id, gz([{ id: 1 }])],
   );
-  await sql.query(`DELETE FROM export_pipeline_jobs WHERE id = $1`, [legacy.id]);
+  await sql.query(`DELETE FROM export_pipeline_jobs WHERE id = $1`, [
+    legacy.id,
+  ]);
   const leftovers = await sql.query(
     `SELECT
        (SELECT COUNT(*)::int FROM export_job_batches WHERE job_id = $1) AS batches,
        (SELECT COUNT(*)::int FROM export_job_parts   WHERE job_id = $1) AS parts`,
     [legacy.id],
   );
-  assert("batches cascaded", leftovers[0].batches === 0, String(leftovers[0].batches));
-  assert("parts cascaded", leftovers[0].parts === 0, String(leftovers[0].parts));
+  assert(
+    "batches cascaded",
+    leftovers[0].batches === 0,
+    String(leftovers[0].batches),
+  );
+  assert(
+    "parts cascaded",
+    leftovers[0].parts === 0,
+    String(leftovers[0].parts),
+  );
 
-  await sql.query(`DELETE FROM export_pipeline_jobs WHERE user_id = $1`, [USER]);
+  await sql.query(`DELETE FROM export_pipeline_jobs WHERE user_id = $1`, [
+    USER,
+  ]);
   console.log("\nAll pipeline smoke tests passed.");
 }
 

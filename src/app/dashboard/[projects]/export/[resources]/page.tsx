@@ -5,8 +5,14 @@ import { FolderOpen, PackageOpen } from "lucide-react";
 import { useProjectContext } from "@/context";
 import { useParams } from "next/navigation";
 import { GlobalLoader } from "@/components";
+import { ShopifyDirectImportPanel } from "@/components/shopify-direct-import-panel";
+
 import { CreditPurchaseModal } from "./credit-purchase-modal";
 import { RESOURCE_CONFIG, ResourceKey } from "@/lib/sharedResources";
+import {
+  EXPORT_SLUG_TO_IMPORT,
+  getImportResource,
+} from "@/lib/import-resources";
 import { EmptyState } from "./empty-state";
 import { ExportHeader } from "./export-header";
 import { ExportSummary } from "./export-summary";
@@ -24,8 +30,13 @@ export default function ExportResources() {
 
   const [page, setPage] = useState(0);
   const [previewIndex, setPreviewIndex] = useState(0);
+  const [importMode, setImportMode] = useState<"csv" | "direct">("csv");
 
-  const records = useExportRecords({ activeProject, resourceKey, resourceParam });
+  const records = useExportRecords({
+    activeProject,
+    resourceKey,
+    resourceParam,
+  });
 
   const pipeline = useExportPipeline({
     activeProject,
@@ -57,6 +68,19 @@ export default function ExportResources() {
 
   const ResourceIcon = RESOURCE_CONFIG[resourceKey]?.icon;
 
+  /**
+   * Direct import only exists for resources the connector can write. Every other
+   * resource keeps the plain CSV export summary with no tab switcher, so both
+   * must be derived from the same condition.
+   *
+   * The export screen addresses resources by its own keys, and two of them do
+   * not match the connector's writer names, so the mapping lives next to the
+   * shared table rather than in this page.
+   */
+  const importResource = getImportResource(EXPORT_SLUG_TO_IMPORT[resourceKey]);
+  const supportsDirectImport =
+    records.exportDirection === "wp_to_shopify" && Boolean(importResource);
+
   // Reset view state when the record set changes.
   useEffect(() => {
     setPage(0);
@@ -67,10 +91,18 @@ export default function ExportResources() {
   // exported for this project and resource.
   // ---------------- row selection helpers ----------------
 
-  const totalPages = Math.max(1, Math.ceil(records.filtered.length / EXPORT_PAGE_SIZE));
+  const totalPages = Math.max(
+    1,
+    Math.ceil(records.filtered.length / EXPORT_PAGE_SIZE),
+  );
   const safePage = Math.min(page, totalPages - 1);
   const visibleGlobalIndices = Array.from(
-    { length: Math.min(EXPORT_PAGE_SIZE, Math.max(0, records.filtered.length - safePage * EXPORT_PAGE_SIZE)) },
+    {
+      length: Math.min(
+        EXPORT_PAGE_SIZE,
+        Math.max(0, records.filtered.length - safePage * EXPORT_PAGE_SIZE),
+      ),
+    },
     (_, i) => safePage * EXPORT_PAGE_SIZE + i,
   );
   const allVisibleSelected =
@@ -145,6 +177,11 @@ export default function ExportResources() {
 
   const pipelineBusy = pipeline.busy || pipeline.running;
   const creditExportBusy = creditExport.busy || creditExport.running;
+  const availableCredits = records.ownership.balance;
+  const shortfallCredits = Math.max(
+    0,
+    records.ownership.newCount - availableCredits,
+  );
   const snapshotReady = records.snapshotReady;
   const ctaDisabled =
     pipelineBusy ||
@@ -157,7 +194,11 @@ export default function ExportResources() {
   return (
     <div className="flex w-full flex-col gap-6">
       <ExportHeader
-        icon={ResourceIcon as React.ComponentType<{ size?: number; className?: string }> | undefined}
+        icon={
+          ResourceIcon as
+            | React.ComponentType<{ size?: number; className?: string }>
+            | undefined
+        }
         resourceLabel={RESOURCE_CONFIG[resourceKey]?.label ?? resourceKey}
         direction={records.exportDirection}
         total={records.snapshot?.total ?? records.records.length}
@@ -203,12 +244,13 @@ export default function ExportResources() {
           ctaDisabled={ctaDisabled}
           onCreditExport={async () => {
             if (!snapshotReady) return;
-
+            if (shortfallCredits > 0) {
+              creditExport.setShowPurchaseModal(true);
+              return;
+            }
             try {
               await creditExport.run();
             } catch (error: any) {
-              // The hook now handles insufficient credits by showing the modal
-              // No need to handle it here
               console.error("Export failed:", error);
             }
           }}
@@ -218,8 +260,31 @@ export default function ExportResources() {
           previewRowNumber={previewRowNumber}
           resourceKey={resourceKey}
           requiredCredits={records.ownership.newCount}
+          availableCredits={availableCredits}
+          shortfallCredits={shortfallCredits}
           ownedCount={records.ownership.ownedCount}
           ownershipLoading={records.ownershipLoading}
+          // Direct import is a WordPress -> Shopify products feature. For every
+          // other resource/direction the tab switcher is not rendered, so the
+          // summary must stay on CSV — hence the same gate on both.
+          importMode={supportsDirectImport ? importMode : undefined}
+          onImportModeChange={supportsDirectImport ? setImportMode : undefined}
+          // Always mounted for products in the WordPress -> Shopify direction, and
+          // only hidden when the CSV tab is selected. Unmounting on every tab
+          // switch discarded the locations, the saved location and the product
+          // check, so coming back re-ran both requests from scratch.
+          directImport={
+            supportsDirectImport && activeProject && importResource ? (
+              <ShopifyDirectImportPanel
+                projectName={activeProject}
+                enabled
+                active={importMode === "direct"}
+                resource={importResource}
+                selectedIds={records.selectedIds}
+              />
+            ) : undefined
+          }
+          directImportActive={supportsDirectImport && importMode === "direct"}
         />
       </div>
 
@@ -229,7 +294,7 @@ export default function ExportResources() {
           creditExport.setShowPurchaseModal(open);
           if (!open && !creditExport.busy) creditExport.cancel();
         }}
-        requiredCredits={records.ownership.newCount}
+        requiredCredits={Math.max(1, shortfallCredits)}
         onPaymentCancelled={creditExport.cancel}
         onPaymentSuccess={async (transactionId) => {
           creditExport.setShowPurchaseModal(false);

@@ -29,7 +29,9 @@ export async function verifyPaymentTransaction(
     return { success: false, creditsAdded: 0 };
   }
   if (transaction.payment_provider !== "RAZORPAY") {
-    throw new Error(`Unsupported payment provider: ${transaction.payment_provider}`);
+    throw new Error(
+      `Unsupported payment provider: ${transaction.payment_provider}`,
+    );
   }
   if (paymentData.razorpay_order_id !== transaction.transaction_id) {
     throw new Error("Razorpay order ID does not match the transaction");
@@ -44,7 +46,10 @@ export async function verifyPaymentTransaction(
     .digest("hex");
 
   if (expectedSignature !== paymentData.razorpay_signature) {
-    await handlePaymentFailure(transactionId, "Payment signature verification failed");
+    await handlePaymentFailure(
+      transactionId,
+      "Payment signature verification failed",
+    );
     return { success: false, creditsAdded: 0 };
   }
 

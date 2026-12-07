@@ -1,17 +1,20 @@
-import pool from './db';
+import pool from "./db";
 
 // Get user's credit balance
 export async function getUserCreditBalance(userId: string): Promise<number> {
   const rows = await pool.query(
-    'SELECT balance FROM user_credit_balances WHERE user_id = $1',
-    [userId]
+    "SELECT balance FROM user_credit_balances WHERE user_id = $1",
+    [userId],
   );
-  
+
   return rows[0]?.balance || 0;
 }
 
 // Get user's payment history
-export async function getUserPaymentHistory(userId: string, limit: number = 50): Promise<any[]> {
+export async function getUserPaymentHistory(
+  userId: string,
+  limit: number = 50,
+): Promise<any[]> {
   const rows = await pool.query(
     `SELECT pt.*, cl.balance_after
      FROM payment_transactions pt
@@ -21,29 +24,22 @@ export async function getUserPaymentHistory(userId: string, limit: number = 50):
      WHERE pt.user_id = $1
      ORDER BY pt.created_at DESC
      LIMIT $2`,
-    [userId, limit]
+    [userId, limit],
   );
-  
+
   return rows;
 }
 
 // Get transaction details by ID
-export async function getTransactionDetails(transactionId: string): Promise<any> {
+export async function getTransactionDetails(
+  transactionId: string,
+): Promise<any> {
   const rows = await pool.query(
-    'SELECT * FROM payment_transactions WHERE id = $1',
-    [transactionId]
+    "SELECT * FROM payment_transactions WHERE id = $1",
+    [transactionId],
   );
-  
-  return rows[0] || null;
-}
 
-// Check if user has sufficient credits for export
-export async function hasSufficientCredits(userId: string, requiredCredits: number): Promise<{ hasEnough: boolean; currentBalance: number }> {
-  const balance = await getUserCreditBalance(userId);
-  return {
-    hasEnough: balance >= requiredCredits,
-    currentBalance: balance
-  };
+  return rows[0] || null;
 }
 
 // Deduct credits and write the ledger in one atomic SQL statement. Neon HTTP

@@ -3,34 +3,32 @@ import { cookies } from "next/headers";
 import { getRedisClient } from "@/lib";
 
 export async function POST() {
+  const redisClient = await getRedisClient();
 
-    const redisClient = await getRedisClient();
+  try {
+    const sessionId = cookies().get("session")?.value;
 
-    try {
-        const sessionId = cookies().get("session")?.value;
-
-        if (!sessionId) {
-            return NextResponse.json(
-                { message: "Already signed out" },
-                { status: 200 }
-            );
-        }
-
-        await redisClient.del(`session:${sessionId}`)
-
-        const response = NextResponse.json(
-            { message: "Signed out" },
-            { status: 200 }
-        );
-
-        response.cookies.delete("session");
-        return response;
-
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json(
-            { message: "Something went wrong" },
-            { status: 500 }
-        );
+    if (!sessionId) {
+      return NextResponse.json(
+        { message: "Already signed out" },
+        { status: 200 },
+      );
     }
+
+    await redisClient.del(`session:${sessionId}`);
+
+    const response = NextResponse.json(
+      { message: "Signed out" },
+      { status: 200 },
+    );
+
+    response.cookies.delete("session");
+    return response;
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json(
+      { message: "Something went wrong" },
+      { status: 500 },
+    );
+  }
 }

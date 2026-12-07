@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Check,
@@ -27,29 +33,31 @@ export interface ExportJob {
 type StatusTone = "success" | "free" | "pending" | "failed" | "unknown";
 
 /** Pill tones follow the settings-page standard (bordered, soft-tinted). */
-const STATUS_TONES: Record<StatusTone, { className: string; Icon: LucideIcon }> =
-  {
-    success: {
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-      Icon: CheckCircle2,
-    },
-    free: {
-      className: "border-primary/20 bg-primary/10 text-primary",
-      Icon: CheckCircle2,
-    },
-    pending: {
-      className: "border-amber-200 bg-amber-50 text-amber-700",
-      Icon: Clock,
-    },
-    failed: {
-      className: "border-red-200 bg-red-50 text-red-700",
-      Icon: XCircle,
-    },
-    unknown: {
-      className: "border-border bg-muted text-muted-foreground",
-      Icon: MinusCircle,
-    },
-  };
+const STATUS_TONES: Record<
+  StatusTone,
+  { className: string; Icon: LucideIcon }
+> = {
+  success: {
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    Icon: CheckCircle2,
+  },
+  free: {
+    className: "border-primary/20 bg-primary/10 text-primary",
+    Icon: CheckCircle2,
+  },
+  pending: {
+    className: "border-amber-200 bg-amber-50 text-amber-700",
+    Icon: Clock,
+  },
+  failed: {
+    className: "border-red-200 bg-red-50 text-red-700",
+    Icon: XCircle,
+  },
+  unknown: {
+    className: "border-border bg-muted text-muted-foreground",
+    Icon: MinusCircle,
+  },
+};
 
 function statusTone(status: string): StatusTone {
   switch (status.trim().toUpperCase()) {
@@ -165,7 +173,13 @@ export function JobIdChip({
   );
 }
 
-function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+function DetailRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div>
       <p className="text-xs text-muted-foreground">{label}</p>
@@ -206,7 +220,9 @@ export default function JobDetails({ job }: { job: ExportJob }) {
               {job.coupon_code} ({Number(job.coupon_percent ?? 0)}% off)
             </span>
           ) : (
-            <span className="text-sm text-muted-foreground">No coupon used</span>
+            <span className="text-sm text-muted-foreground">
+              No coupon used
+            </span>
           )}
         </DetailRow>
 

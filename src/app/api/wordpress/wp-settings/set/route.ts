@@ -1,10 +1,10 @@
 import {
-    buildWordPressConnectorCredentials,
-    generateWordPressConnectorToken,
-    getCurrentUser,
-    isWordPressToShopifyFlow,
-    pool,
-    WXRConfig,
+  buildWordPressConnectorCredentials,
+  generateWordPressConnectorToken,
+  getCurrentUser,
+  isWordPressToShopifyFlow,
+  pool,
+  WXRConfig,
 } from "@/lib";
 import { generateChannelSecret } from "@/lib/channel-secret";
 import { revalidateTag } from "next/cache";
@@ -36,174 +36,184 @@ const SENSITIVE_KEY_RE = /secret|token|password|hmac/i;
  * token inside metadata.
  */
 function sanitizeProjectRows(rows: unknown): unknown {
-    if (!Array.isArray(rows)) return rows;
+  if (!Array.isArray(rows)) return rows;
 
-    return rows.map((row) => {
-        if (!row || typeof row !== "object") return row;
+  return rows.map((row) => {
+    if (!row || typeof row !== "object") return row;
 
-        const clone: Record<string, unknown> = { ...(row as Record<string, unknown>) };
+    const clone: Record<string, unknown> = {
+      ...(row as Record<string, unknown>),
+    };
 
-        delete clone.source_credentials;
-        delete clone.destination_credentials;
+    delete clone.source_credentials;
+    delete clone.destination_credentials;
 
-        if (clone.metadata && typeof clone.metadata === "object") {
-            const meta = { ...(clone.metadata as Record<string, unknown>) };
+    if (clone.metadata && typeof clone.metadata === "object") {
+      const meta = { ...(clone.metadata as Record<string, unknown>) };
 
-            if (meta.connector && typeof meta.connector === "object") {
-                const conn = { ...(meta.connector as Record<string, unknown>) };
-                delete conn.token;
-                meta.connector = conn;
-            }
+      if (meta.connector && typeof meta.connector === "object") {
+        const conn = { ...(meta.connector as Record<string, unknown>) };
+        delete conn.token;
+        meta.connector = conn;
+      }
 
-            clone.metadata = meta;
-        }
+      clone.metadata = meta;
+    }
 
-        // Defense-in-depth: drop any other sensitive-looking keys.
-        for (const key of Object.keys(clone)) {
-            if (SENSITIVE_KEY_RE.test(key)) delete clone[key];
-        }
+    // Defense-in-depth: drop any other sensitive-looking keys.
+    for (const key of Object.keys(clone)) {
+      if (SENSITIVE_KEY_RE.test(key)) delete clone[key];
+    }
 
-        return clone;
-    });
+    return clone;
+  });
 }
 
 export interface WPSettingsProps {
-    wp_settings: WXRConfig;
-    shopify_domain: string | null;
+  wp_settings: WXRConfig;
+  shopify_domain: string | null;
 }
 
 export interface MigrationProjectProps {
-    project_name: string;
-    source_platform: string;
-    destination_platform: string;
-    source_address: string;
-    destination_address: string;
-    source_status?: string;
-    destination_status?: string;
-    source_credentials?: Record<string, unknown> | null;
-    destination_credentials?: Record<string, unknown> | null;
-    settings?: Record<string, unknown> | null;
+  project_name: string;
+  source_platform: string;
+  destination_platform: string;
+  source_address: string;
+  destination_address: string;
+  source_status?: string;
+  destination_status?: string;
+  source_credentials?: Record<string, unknown> | null;
+  destination_credentials?: Record<string, unknown> | null;
+  settings?: Record<string, unknown> | null;
 }
 
 export async function POST(req: NextRequest) {
-    const body = await req.json();
-    const origin = req.headers.get("origin") ?? process.env.NEXT_PUBLIC_APP_URL ?? "";
+  const body = await req.json();
+  const origin =
+    req.headers.get("origin") ?? process.env.NEXT_PUBLIC_APP_URL ?? "";
 
-    const user = await getCurrentUser();
+  const user = await getCurrentUser();
 
-    if (!user) {
-        return NextResponse.json({ message: "Unauthorized" }, { status: 400 });
-    }
+  if (!user) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 400 });
+  }
 
-    if (body?.project_name) {
-        return createMigrationProject(body as MigrationProjectProps, user.id, origin);
-    }
+  if (body?.project_name) {
+    return createMigrationProject(
+      body as MigrationProjectProps,
+      user.id,
+      origin,
+    );
+  }
 }
 
 async function createMigrationProject(
-    payload: MigrationProjectProps,
-    userId: string,
-    origin: string,
+  payload: MigrationProjectProps,
+  userId: string,
+  origin: string,
 ) {
-    const {
-        project_name,
-        source_platform,
-        destination_platform,
-        source_address,
-        destination_address,
-        source_status = "PENDING",
-        destination_status = "PENDING",
-        source_credentials = null,
-        destination_credentials = null,
-        settings = null,
-    } = payload;
+  const {
+    project_name,
+    source_platform,
+    destination_platform,
+    source_address,
+    destination_address,
+    source_status = "PENDING",
+    destination_status = "PENDING",
+    source_credentials = null,
+    destination_credentials = null,
+    settings = null,
+  } = payload;
 
-    if (
-        !project_name?.trim() ||
-        !source_platform?.trim() ||
-        !destination_platform?.trim() ||
-        !source_address?.trim() ||
-        !destination_address?.trim()
-    ) {
-        return NextResponse.json(
-            {
-                message:
-                    "project_name, source_platform, destination_platform, source_address, and destination_address are required",
-            },
-            { status: 400 },
-        );
-    }
-
-    const isWordPressSourceProject = isWordPressToShopifyFlow(
-        source_platform,
-        destination_platform,
+  if (
+    !project_name?.trim() ||
+    !source_platform?.trim() ||
+    !destination_platform?.trim() ||
+    !source_address?.trim() ||
+    !destination_address?.trim()
+  ) {
+    return NextResponse.json(
+      {
+        message:
+          "project_name, source_platform, destination_platform, source_address, and destination_address are required",
+      },
+      { status: 400 },
     );
+  }
 
-    const connectorToken = isWordPressSourceProject
-        ? generateWordPressConnectorToken()
-        : null;
+  const isWordPressSourceProject = isWordPressToShopifyFlow(
+    source_platform,
+    destination_platform,
+  );
 
-    const connectorCredentials = connectorToken
-        ? {
-            ...(source_credentials ?? {}),
-            ...buildWordPressConnectorCredentials(connectorToken),
-            connectorToken,
-        }
-        : source_credentials;
+  const connectorToken = isWordPressSourceProject
+    ? generateWordPressConnectorToken()
+    : null;
 
-    const effectiveSourceStatus =
-        isWordPressSourceProject && source_status === "PENDING"
-            ? "PENDING_CONNECTOR"
-            : source_status;
+  const connectorCredentials = connectorToken
+    ? {
+        ...(source_credentials ?? {}),
+        ...buildWordPressConnectorCredentials(connectorToken),
+        connectorToken,
+      }
+    : source_credentials;
 
-    try {
-        // Reverse-channel credential stewarding (see header docs):
-        // merge any caller-provided destination credentials over the stored
-        // ones, minting a channelSecret when none exists yet.
-        let outboundDestinationCredentials = destination_credentials;
-        let effectiveDestinationStatus = destination_status;
+  const effectiveSourceStatus =
+    isWordPressSourceProject && source_status === "PENDING"
+      ? "PENDING_CONNECTOR"
+      : source_status;
 
-        if (destination_platform?.trim().toLowerCase() === "shopify") {
-            const existingRows = await pool.query(
-                `
+  try {
+    // Reverse-channel credential stewarding (see header docs):
+    // merge any caller-provided destination credentials over the stored
+    // ones, minting a channelSecret when none exists yet.
+    let outboundDestinationCredentials = destination_credentials;
+    let effectiveDestinationStatus = destination_status;
+
+    if (destination_platform?.trim().toLowerCase() === "shopify") {
+      const existingRows = await pool.query(
+        `
                 SELECT destination_status, destination_credentials
                 FROM migration_connections
                 WHERE user_id = $1 AND project_name = $2
                 LIMIT 1
             `,
-                [userId, project_name.trim()],
-            );
+        [userId, project_name.trim()],
+      );
 
-            const existing = existingRows?.[0];
+      const existing = existingRows?.[0];
 
-            if (effectiveDestinationStatus === "PENDING" && existing?.destination_status === "CONNECTED") {
-                // Idempotent wizard re-save must never silently un-connect.
-                effectiveDestinationStatus = "CONNECTED";
-            }
+      if (
+        effectiveDestinationStatus === "PENDING" &&
+        existing?.destination_status === "CONNECTED"
+      ) {
+        // Idempotent wizard re-save must never silently un-connect.
+        effectiveDestinationStatus = "CONNECTED";
+      }
 
-            const storedCreds =
-                existing?.destination_credentials &&
-                typeof existing.destination_credentials === "object"
-                    ? (existing.destination_credentials as Record<string, unknown>)
-                    : {};
+      const storedCreds =
+        existing?.destination_credentials &&
+        typeof existing.destination_credentials === "object"
+          ? (existing.destination_credentials as Record<string, unknown>)
+          : {};
 
-            const mergedCreds: Record<string, unknown> = {
-                ...storedCreds,
-                ...(destination_credentials ?? {}),
-            };
+      const mergedCreds: Record<string, unknown> = {
+        ...storedCreds,
+        ...(destination_credentials ?? {}),
+      };
 
-            if (!mergedCreds.channelSecret) {
-                mergedCreds.channelSecret = generateChannelSecret();
-                console.log(
-                    `[wp-settings] minted channelSecret for ${project_name.trim()} (${existing ? "backfill" : "create"})`,
-                );
-            }
+      if (!mergedCreds.channelSecret) {
+        mergedCreds.channelSecret = generateChannelSecret();
+        console.log(
+          `[wp-settings] minted channelSecret for ${project_name.trim()} (${existing ? "backfill" : "create"})`,
+        );
+      }
 
-            outboundDestinationCredentials = mergedCreds;
-        }
+      outboundDestinationCredentials = mergedCreds;
+    }
 
-        const result = await pool.query(
-            `
+    const result = await pool.query(
+      `
             INSERT INTO migration_connections (
                 user_id,
                 project_name,
@@ -243,63 +253,63 @@ async function createMigrationProject(
                 updated_at = NOW()
             RETURNING *;
             `,
-            [
-                userId,
-                project_name.trim(),
-                source_platform.trim(),
-                destination_platform.trim(),
-                source_address.trim(),
-                destination_address.trim(),
-                effectiveSourceStatus,
-                effectiveDestinationStatus,
-                connectorCredentials,
-                outboundDestinationCredentials,
-                {
-                    project_name: project_name.trim(),
-                    source_platform: source_platform.trim(),
-                    destination_platform: destination_platform.trim(),
-                    source_address: source_address.trim(),
-                    destination_address: destination_address.trim(),
-                    source_status: effectiveSourceStatus,
-                    destination_status,
-                    connector: connectorToken
-                        ? {
-                            required: true,
-                            state: "PENDING_CONNECTOR",
-                            token: connectorToken,
-                        }
-                        : null,
-                    settings,
-                },
-            ],
-        );
+      [
+        userId,
+        project_name.trim(),
+        source_platform.trim(),
+        destination_platform.trim(),
+        source_address.trim(),
+        destination_address.trim(),
+        effectiveSourceStatus,
+        effectiveDestinationStatus,
+        connectorCredentials,
+        outboundDestinationCredentials,
+        {
+          project_name: project_name.trim(),
+          source_platform: source_platform.trim(),
+          destination_platform: destination_platform.trim(),
+          source_address: source_address.trim(),
+          destination_address: destination_address.trim(),
+          source_status: effectiveSourceStatus,
+          destination_status,
+          connector: connectorToken
+            ? {
+                required: true,
+                state: "PENDING_CONNECTOR",
+                token: connectorToken,
+              }
+            : null,
+          settings,
+        },
+      ],
+    );
 
-        revalidateTag("user-projects");
+    revalidateTag("user-projects");
 
-        return NextResponse.json(
-            {
-                insertMigrationProject: sanitizeProjectRows(result),
-                connector: connectorToken
-                    ? {
-                        token: connectorToken,
-                        downloadUrl: origin
-                            ? `/api/wordpress/wordpress-connector/download?token=${encodeURIComponent(
-                                connectorToken,
-                            )}&appUrl=${encodeURIComponent(origin)}&projectName=${encodeURIComponent(
-                                project_name.trim(),
-                            )}`
-                            : "/wordpress-source-connector.zip",
-                        pluginName: "Migration Master Connector",
-                    }
-                    : null,
-            },
-            { status: 201 },
-        );
-    } catch (error: any) {
-        // console.log(error);
-        return NextResponse.json(
-            { message: error?.message || "Failed to save migration project" },
-            { status: 500 },
-        );
-    }
+    return NextResponse.json(
+      {
+        insertMigrationProject: sanitizeProjectRows(result),
+        connector: connectorToken
+          ? {
+              token: connectorToken,
+              downloadUrl: origin
+                ? `/api/wordpress/wordpress-connector/download?token=${encodeURIComponent(
+                    connectorToken,
+                  )}&appUrl=${encodeURIComponent(origin)}&projectName=${encodeURIComponent(
+                    project_name.trim(),
+                  )}`
+                : "/wordpress-source-connector.zip",
+              pluginName: "Migration Master Connector",
+            }
+          : null,
+      },
+      { status: 201 },
+    );
+  } catch (error: any) {
+    // console.log(error);
+    return NextResponse.json(
+      { message: error?.message || "Failed to save migration project" },
+      { status: 500 },
+    );
+  }
 }

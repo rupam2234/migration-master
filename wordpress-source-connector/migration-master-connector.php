@@ -205,18 +205,32 @@ add_action('admin_init', 'mmc_admin_init');
 add_action('admin_init', 'mmc_maybe_bootstrap_connection');
 add_action('rest_api_init', 'mmc_register_routes');
 
-function mmc_maybe_bootstrap_connection() {
-    if (!is_admin()) {
-        return;
-    }
+/**
+ * Registers the plugin and, when it ships pre-configured, connects immediately.
+ *
+ * Activation is the moment the merchant has already installed and enabled the
+ * plugin, so it is the only point where connecting needs no further action from
+ * them. Previously the bootstrap only ran when the settings page happened to be
+ * visited, so a merchant who installed the zip and left still showed as
+ * disconnected — which read as the plugin not having worked.
+ */
+function mmc_on_activation() {
+    mmc_bootstrap_from_install_config();
 
-    global $pagenow;
-    $page = $_GET['page'] ?? '';
+    // Creates the WooCommerce REST keys the export endpoints authenticate with.
+    // Generated here as well as during connect so a site without WooCommerce
+    // simply produces nothing rather than failing activation.
+    mmc_get_or_create_woocommerce_keys();
+}
+register_activation_hook(__FILE__, 'mmc_on_activation');
 
-    if ($pagenow !== 'options-general.php' || $page !== 'migration-master-connector') {
-        return;
-    }
-
+/**
+ * Connects using the app URL and token baked into mmc-config.json, if present.
+ *
+ * Idempotent: a site already connected is left alone, so it is safe to call from
+ * both activation and an admin page view.
+ */
+function mmc_bootstrap_from_install_config() {
     $install_config = mmc_read_install_config();
 
     if (empty($install_config['auto_connect']) || empty($install_config['connection_token']) || empty($install_config['app_url'])) {
@@ -242,11 +256,34 @@ function mmc_maybe_bootstrap_connection() {
     $result = mmc_attempt_connect(mmc_get_settings());
 
     if (is_wp_error($result)) {
+        // Not fatal: the settings are saved, so the merchant can retry from the
+        // settings page or the next admin page view. The error is surfaced there
+        // rather than shown here, where there is no UI.
         mmc_update_settings(array(
             'connection_state' => 'DISCONNECTED',
             'last_error' => $result->get_error_message(),
         ));
     }
+}
+
+/**
+ * Fallback for sites that installed the plugin before it shipped pre-configured,
+ * or whose activation hook could not reach the app (a firewall blocking outbound
+ * requests, for example). Retries quietly whenever the settings page is opened.
+ */
+function mmc_maybe_bootstrap_connection() {
+    if (!is_admin()) {
+        return;
+    }
+
+    global $pagenow;
+    $page = $_GET['page'] ?? '';
+
+    if ($pagenow !== 'options-general.php' || $page !== 'migration-master-connector') {
+        return;
+    }
+
+    mmc_bootstrap_from_install_config();
 }
 
 function mmc_render_settings_page() {
@@ -405,6 +442,27 @@ function mmc_handle_disconnect() {
 function mmc_register_routes() {
     register_rest_route(
         MMC_REST_NAMESPACE,
+        '/capabilities',
+        array(
+            'methods' => 'GET',
+            'callback' => 'mmc_rest_capabilities',
+            'permission_callback' => 'mmc_rest_permission_check',
+        )
+    );
+
+    register_rest_route(
+        MMC_REST_NAMESPACE,
+        '/url-inventory',
+        array(
+            'methods' => 'GET',
+            'callback' => 'mmc_rest_url_inventory',
+            'permission_callback' => 'mmc_rest_permission_check',
+        )
+    );
+
+
+    register_rest_route(
+        MMC_REST_NAMESPACE,
         '/ping',
         array(
             'methods' => 'GET',
@@ -495,6 +553,107 @@ function mmc_rest_ping() {
             'project_name' => $settings['project_name'],
         ),
     ));
+}
+
+function mmc_rest_capabilities() {
+    $woocommerce_active = class_exists('WooCommerce');
+
+    // Feature flags describe what the SaaS may actually read, so they are keyed
+    // off WooCommerce rather than hardcoded. Orders, customers and coupons live
+    // in the store, not in WordPress: without WooCommerce the corresponding
+    // endpoints are unreachable, so reporting them available would send the
+    // merchant through setup for data we cannot read.
+    $features = array(
+        'posts' => true,
+        'pages' => true,
+        'media' => true,
+        'categories' => true,
+        'products' => $woocommerce_active,
+        'variations' => $woocommerce_active,
+        'productImages' => $woocommerce_active,
+        'seo' => true,
+        'orders' => $woocommerce_active,
+        'customers' => $woocommerce_active,
+        'coupons' => $woocommerce_active,
+    );
+
+    return rest_ensure_response(array(
+        'pluginVersion' => MMC_VERSION,
+        'wordpressVersion' => get_bloginfo('version'),
+        'phpVersion' => PHP_VERSION,
+        'woocommerce' => array(
+            'active' => $woocommerce_active,
+            'version' => $woocommerce_active && defined('WC_VERSION') ? WC_VERSION : null,
+        ),
+        'features' => $features,
+        'seoPlugins' => array(
+            'yoast' => defined('WPSEO_VERSION'),
+            'rankMath' => defined('RANK_MATH_VERSION'),
+            'allInOneSeo' => defined('AIOSEO_VERSION'),
+        ),
+    ));
+}
+
+function mmc_rest_url_inventory(WP_REST_Request $request) {
+    $resource = sanitize_key($request->get_param('resource') ?: 'posts');
+    $allowed = array('posts', 'pages', 'media', 'categories');
+    if (!in_array($resource, $allowed, true)) {
+        return new WP_Error('mmc_invalid_resource', 'Unsupported URL inventory resource.', array('status' => 400));
+    }
+
+    $page = max(1, absint($request->get_param('page') ?: 1));
+    $per_page = min(200, max(1, absint($request->get_param('per_page') ?: 100)));
+
+    if ($resource === 'media') {
+        $request->set_param('page', $page);
+        $request->set_param('per_page', $per_page);
+        $response = mmc_rest_media($request);
+        $payload = $response->get_data();
+        $items = array_map('mmc_format_url_inventory_item', $payload['items'] ?: array());
+    } elseif ($resource === 'categories') {
+        $request->set_param('page', $page);
+        $request->set_param('per_page', $per_page);
+        $request->set_param('taxonomy', 'category');
+        $response = mmc_rest_terms($request);
+        $payload = $response->get_data();
+        $items = array();
+        foreach (($payload['items'] ?: array()) as $term) {
+            $items[] = array(
+                'sourceId' => (string) $term['id'],
+                'resource' => 'categories',
+                'url' => get_term_link($term['id'], 'category'),
+                'path' => get_term_link($term['id'], 'category'),
+                'slug' => $term['slug'],
+                'modifiedAt' => null,
+            );
+        }
+    } else {
+        $request->set_param('page', $page);
+        $request->set_param('per_page', $per_page);
+        $request->set_param('post_type', $resource === 'posts' ? 'post' : 'page');
+        $response = mmc_rest_posts($request);
+        $payload = $response->get_data();
+        $items = array_map('mmc_format_url_inventory_item', $payload['items'] ?: array());
+    }
+
+    return rest_ensure_response(array(
+        'items' => $items,
+        'pagination' => $payload['pagination'] ?? array('page' => $page, 'per_page' => $per_page, 'total_pages' => 1),
+    ));
+}
+
+function mmc_format_url_inventory_item($item) {
+    $url = !empty($item['permalink']) ? $item['permalink'] : (!empty($item['url']) ? $item['url'] : '');
+    $path = $url ? wp_parse_url($url, PHP_URL_PATH) : '';
+
+    return array(
+        'sourceId' => (string) ($item['id'] ?? ''),
+        'resource' => !empty($item['type']) ? $item['type'] : 'media',
+        'url' => $url,
+        'path' => is_string($path) ? untrailingslashit($path) : '',
+        'slug' => (string) ($item['slug'] ?? ''),
+        'modifiedAt' => $item['modified_gmt'] ?? null,
+    );
 }
 
 function mmc_rest_site_info() {
