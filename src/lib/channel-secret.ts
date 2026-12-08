@@ -17,5 +17,5 @@ import crypto from "node:crypto";
  *    invalidates in-flight signed imports.
  */
 export function generateChannelSecret(): string {
-    return `mmsh_${crypto.randomBytes(32).toString("base64url")}`;
+  return `mmsh_${crypto.randomBytes(32).toString("base64url")}`;
 }

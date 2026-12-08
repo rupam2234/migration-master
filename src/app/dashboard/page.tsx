@@ -50,7 +50,8 @@ function EmptyState() {
       </div>
       <p className="mb-1 text-lg font-medium">No projects yet</p>
       <p className="mb-6 text-sm text-gray-500">
-        Connect a Shopify store to start migrating its content to WordPress
+        Answer three quick questions and we will set up only what your migration
+        needs
       </p>
 
       <a

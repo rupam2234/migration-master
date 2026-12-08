@@ -1,8 +1,7 @@
 "use client";
 
 import { useProjectContext } from "@/context";
-import { Loader2Icon, ArrowRightIcon, TriangleAlert } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { isShopifyProject } from "@/lib/dashboard-routes";
 import {
@@ -10,19 +9,54 @@ import {
   RESOURCE_KEYS,
   ResourceKey,
   ResourceTypes,
+  requiresScope,
+  scopeStorageKey,
 } from "@/lib/sharedResources";
 import { cachedData } from "@/lib/cache";
+import { AssetCard } from "@/components/asset-card";
+import { EstimateStrip } from "@/components/estimate-strip";
+import { GlobalLoader } from "@/components";
+import { useEstimates } from "@/hooks/use-estimates";
+import { isBulkImageResource } from "@/lib/estimate-utils";
 
 export default function ShopifyToWpDashboard() {
   const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({});
   const [blogIdInputs, setBlogIdInputs] = useState<Record<string, string>>({});
   const { activeProject, shopifyData, setShopifyData } = useProjectContext();
-  const router = useRouter();
+  const {
+    estimates,
+    totalCredits,
+    loading: estimatesLoading,
+    refreshing: estimatesRefreshing,
+    partial: estimatesPartial,
+    stale,
+    refresh,
+  } = useEstimates(activeProject);
+
+  // Show loading state if project is still being initialized
+  if (!activeProject) {
+    return <GlobalLoader />;
+  }
+
+  function estimateFor(type: ResourceKey) {
+    const entry = estimates[type];
+    if (!entry) return null;
+    return {
+      ...entry,
+      isFree: isBulkImageResource(type) && entry.credits === 0,
+    };
+  }
 
   const isSuitableProject = isShopifyProject(activeProject);
 
   async function getResources(type: ResourceKey, post_id?: string) {
     if (!activeProject) return;
+
+    // Remember the scope (blog id) so the export screen can rebuild the exact
+    // same record set server-side.
+    if (post_id && requiresScope(type)) {
+      sessionStorage.setItem(scopeStorageKey(activeProject, type), post_id);
+    }
 
     setLoadingMap((prev) => ({
       ...prev,
@@ -79,160 +113,75 @@ export default function ShopifyToWpDashboard() {
     }
   }
 
-  if (!activeProject) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center text-primary/60">
-        <TriangleAlert size={48} className="mb-4 text-primary/40" />
-        <h2 className="mb-2 text-xl font-semibold text-primary/80">
-          No project selected
-        </h2>
-        <p className="max-w-md text-center text-sm">
-          Pick a project from the sidebar to load the migration dashboard.
-        </p>
-      </div>
-    );
-  }
+  const handleBlogIdChange = (type: ResourceKey, value: string) => {
+    setBlogIdInputs((prev) => ({
+      ...prev,
+      [type]: value,
+    }));
+  };
 
   if (!isSuitableProject) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center text-primary/60">
-        <TriangleAlert size={48} className="mb-4 text-amber-500/60" />
-        <h2 className="mb-2 text-xl font-semibold text-primary/80">
-          Migration path is not suitable for this project
-        </h2>
-        <p className="max-w-md text-center text-sm">
-          Shopify to WordPress exports are only available for connected Shopify
-          stores.
-        </p>
-      </div>
-    );
+    return <GlobalLoader />;
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-sm font-semibold tracking-tight">
-          Export Shopify Contents
-        </h2>
+    <div className="flex-1 space-y-6">
+      <div className="border-b border-border pb-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">
+              Shopify → WordPress
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Choose what to export from your Shopify store.
+            </p>
+          </div>
 
-        <p className="mt-1 text-sm text-primary/50">
-          Fetch data for each resource type and prepare individual WordPress
-          import files.
-        </p>
+          <button
+            onClick={refresh}
+            disabled={estimatesLoading}
+            className="flex items-center gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <ArrowRight size={14} />
+            {estimatesLoading ? "Estimating..." : "Re-estimate"}
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {RESOURCE_KEYS.map((type) => {
-          const {
-            label,
-            description,
-            icon: Icon,
-            accent,
-          } = RESOURCE_CONFIG[type];
-          const isLoading = loadingMap[type] ?? false;
-          const data = shopifyData[type];
-          const single_blog_post = label === "Blog Posts Single";
-          const blogIdValue = blogIdInputs[type] ?? "";
+      <EstimateStrip
+        totalCredits={totalCredits}
+        loading={estimatesLoading}
+        refreshing={estimatesRefreshing}
+        partial={estimatesPartial}
+        stale={stale}
+        onRefresh={refresh}
+      />
 
-          const count = Array.isArray(data)
-            ? data.length
-            : data && typeof data === "object"
-              ? Object.keys(data).length
-              : null;
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {RESOURCE_KEYS.map((type) => {
+          const config = RESOURCE_CONFIG[type];
+          const data = shopifyData[type] || [];
+          const isLoading = loadingMap[type];
+          const blogIdValue = blogIdInputs[type] || "";
 
           return (
-            <div
+            <AssetCard
               key={type}
-              className="group relative flex flex-col gap-4 rounded-xl border border-primary/10 bg-background p-5 shadow-sm transition-all hover:border-primary/20 hover:shadow-md"
-            >
-              <div className="flex items-start justify-between">
-                <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg ${accent}`}
-                >
-                  <Icon size={20} />
-                </div>
-
-                {isLoading && (
-                  <Loader2Icon
-                    size={16}
-                    className="animate-spin text-primary/40"
-                  />
-                )}
-
-                {!isLoading && (data as any) && (
-                  <span
-                    className="cursor-pointer text-xs font-semibold text-blue-500 hover:underline"
-                    onClick={() =>
-                      router.push(
-                        `/dashboard/${encodeURIComponent(
-                          activeProject,
-                        )}/export/${RESOURCE_CONFIG[type].type}`,
-                      )
-                    }
-                  >
-                    Export
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-medium">{label}</h3>
-                <p className="text-xs leading-relaxed text-primary/50">
-                  {description}
-                </p>
-              </div>
-
-              {single_blog_post && (
-                <input
-                  type="text"
-                  value={blogIdValue}
-                  onChange={(e) =>
-                    setBlogIdInputs((prev) => ({
-                      ...prev,
-                      [type]: e.target.value,
-                    }))
-                  }
-                  placeholder="Blog ID"
-                  className="w-full rounded-sm border border-primary/10 bg-primary/5 px-2 py-1 text-xs outline-none transition-colors focus:border-primary/30"
-                />
-              )}
-
-              <div className="mt-auto flex items-center justify-between pt-2">
-                {count !== null ? (
-                  <span className="text-xs font-medium text-primary/70">
-                    {count} item{count === 1 ? "" : "s"} loaded
-                  </span>
-                ) : (
-                  <span className="text-xs text-primary/30">No data yet</span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    getResources(
-                      type,
-                      single_blog_post ? blogIdValue : undefined,
-                    )
-                  }
-                  disabled={
-                    isLoading || (single_blog_post && !blogIdValue.trim())
-                  }
-                  className="inline-flex items-center gap-1 rounded-md border border-primary/10 bg-primary/5 px-2.5 py-1 text-xs font-medium transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50 disabled:text-muted-foreground"
-                >
-                  {isLoading ? (
-                    "Loading..."
-                  ) : (
-                    <>
-                      Fetch
-                      <ArrowRightIcon
-                        size={12}
-                        className="transition-transform group-hover:translate-x-0.5"
-                      />
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+              type={type}
+              label={config.label}
+              description={config.description}
+              icon={config.icon as React.ComponentType<{ className?: string }>}
+              accent={config.accent}
+              count={isLoading ? null : (data as any[]).length}
+              isLoading={isLoading}
+              onFetch={getResources}
+              scoped={requiresScope(type)}
+              blogIdValue={blogIdValue}
+              onBlogIdChange={(value) => handleBlogIdChange(type, value)}
+              exportHref={`/dashboard/${encodeURIComponent(activeProject)}/export/${ResourceTypes[type]}`}
+              estimate={estimateFor(type)}
+              estimateLoading={estimatesLoading}
+            />
           );
         })}
       </div>

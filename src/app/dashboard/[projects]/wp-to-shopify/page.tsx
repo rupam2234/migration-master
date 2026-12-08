@@ -9,7 +9,6 @@ import {
 } from "@/lib/sharedResources";
 import { isShopifyProject } from "@/lib/dashboard-routes";
 import {
-  ArrowRightIcon,
   ExternalLinkIcon,
   FileTextIcon,
   ImageIcon,
@@ -18,10 +17,8 @@ import {
   ShoppingCartIcon,
   TagsIcon,
   Ticket,
-  TriangleAlert,
   UsersIcon,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import {
   ElementType,
   ReactNode,
@@ -30,6 +27,14 @@ import {
   useState,
 } from "react";
 import { cachedData, cleanExpiredCache } from "@/lib/cache";
+import { AssetCard } from "@/components/asset-card";
+import { EstimateStrip } from "@/components/estimate-strip";
+import { GlobalLoader } from "@/components";
+import { useEstimates } from "@/hooks/use-estimates";
+import {
+  isBulkImageResource,
+  type ResourceEstimate,
+} from "@/lib/estimate-utils";
 
 const WORDPRESS_RESOURCE_CONFIG: Record<WordPressResource, WordPressService> = {
   posts: {
@@ -98,10 +103,7 @@ const WORDPRESS_RESOURCE_CONFIG: Record<WordPressResource, WordPressService> = {
 };
 
 type ConnectionStatusTag =
-  | "Checking..."
-  | "Connected"
-  | "Pending"
-  | "Not Connected";
+  "Checking..." | "Connected" | "Pending" | "Not Connected";
 
 const CONNECTION_STATUS_STYLES: Record<ConnectionStatusTag, string> = {
   "Checking...": "text-primary/60",
@@ -109,6 +111,12 @@ const CONNECTION_STATUS_STYLES: Record<ConnectionStatusTag, string> = {
   Pending: "text-amber-400",
   "Not Connected": "text-red-400",
 };
+
+// Connection probes are cached briefly so revisiting the page or switching
+// services doesn't re-hit the status APIs on every mount; a forced check
+// (refresh button / window focus) bypasses the cache.
+const WP_STATUS_TTL = 30 * 1000;
+const SHOPIFY_CONNECTION_TTL = 30 * 1000;
 
 interface ShopifyImportConnection {
   id: string | null;
@@ -125,11 +133,26 @@ export default function WpToShopifyDashboard() {
   const { activeProject, wordPressData, setWordPressData } =
     useProjectContext();
   const isSuitableProject = !isShopifyProject(activeProject);
+  const {
+    estimates,
+    totalCredits,
+    loading: estimatesLoading,
+    refreshing: estimatesRefreshing,
+    partial: estimatesPartial,
+    stale,
+    refresh,
+  } = useEstimates(activeProject);
+
+  // Every hook in this component must be declared *before* the early returns
+  // further down: `activeProject` is null on the first render (it is hydrated
+  // from the route param), so bailing out early would render fewer hooks than
+  // the follow-up render and React would throw "Rendered more hooks than
+  // during the previous render".
   const [wpStatus, setWpStatus] = useState<ConnectionStatusTag>("Checking...");
-  const [wpChecking, setWpChecking] = useState<boolean>(false);
+  const [wpChecking, setWpChecking] = useState<boolean>(true);
   const [shopifyStatus, setShopifyStatus] =
     useState<ConnectionStatusTag>("Checking...");
-  const [shopifyChecking, setShopifyChecking] = useState<boolean>(false);
+  const [shopifyChecking, setShopifyChecking] = useState<boolean>(true);
   const [shopifyConnection, setShopifyConnection] =
     useState<ShopifyImportConnection | null>(null);
 
@@ -137,71 +160,108 @@ export default function WpToShopifyDashboard() {
     cleanExpiredCache({ prefix: "wp-cache:", session_Storage: true });
   }, []);
 
-  const checkWordPressConnection = useCallback(async () => {
-    if (!activeProject || !isSuitableProject) return;
+  const checkWordPressConnection = useCallback(
+    async (force = false) => {
+      if (!activeProject || !isSuitableProject) return;
 
-    setWpChecking(true);
+      setWpChecking(true);
 
-    try {
-      const res = await fetch("/api/wordpress/wordpress-connector/status", {
-        headers: {
-          "x-site": activeProject,
-          "Content-Type": "Application/json",
-        },
-      });
+      try {
+        // Short-lived cache so toggling between services / revisiting the page
+        // doesn't re-hit the status API on every mount. `force` bypasses it.
+        const { response: data } = await cachedData<
+          { source_status?: boolean },
+          [string]
+        >({
+          key: `wp-cache:conn-wp-status:${activeProject}`,
+          fn: async () => {
+            const res = await fetch(
+              "/api/wordpress/wordpress-connector/status",
+              {
+                headers: {
+                  "x-site": activeProject,
+                  "Content-Type": "Application/json",
+                },
+              },
+            );
 
-      if (!res.ok) {
-        throw new Error("Failed to verify WordPress connection");
+            if (!res.ok) {
+              throw new Error("Failed to verify WordPress connection");
+            }
+
+            return res.json() as Promise<{ source_status?: boolean }>;
+          },
+          args: [activeProject],
+          session_Storage: true,
+          ttl: WP_STATUS_TTL,
+          useCache: !force,
+        });
+
+        setWpStatus(
+          data.source_status === true ? "Connected" : "Not Connected",
+        );
+      } catch (error) {
+        console.error("WordPress connection check failed:", error);
+        setWpStatus("Not Connected");
+      } finally {
+        setWpChecking(false);
       }
+    },
+    [activeProject, isSuitableProject],
+  );
 
-      const data: { source_status?: boolean } = await res.json();
+  const checkShopifyConnection = useCallback(
+    async (force = false) => {
+      if (!activeProject || !isSuitableProject) return;
 
-      setWpStatus(data.source_status === true ? "Connected" : "Not Connected");
-    } catch (error) {
-      console.error("WordPress connection check failed:", error);
-      setWpStatus("Not Connected");
-    } finally {
-      setWpChecking(false);
-    }
-  }, [activeProject, isSuitableProject]);
+      setShopifyChecking(true);
 
-  const checkShopifyConnection = useCallback(async () => {
-    if (!activeProject || !isSuitableProject) return;
+      try {
+        const { response: data } = await cachedData<
+          ShopifyImportConnection,
+          [string]
+        >({
+          key: `wp-cache:conn-shopify:${activeProject}`,
+          fn: async () => {
+            const res = await fetch(
+              `/api/shopify/import-connection?project=${encodeURIComponent(
+                activeProject,
+              )}`,
+            );
 
-    setShopifyChecking(true);
+            if (!res.ok) {
+              throw new Error("Failed to load the Shopify destination");
+            }
 
-    try {
-      const res = await fetch(
-        `/api/shopify/import-connection?project=${encodeURIComponent(
-          activeProject,
-        )}`,
-      );
+            return res.json() as Promise<ShopifyImportConnection>;
+          },
+          args: [activeProject],
+          session_Storage: true,
+          ttl: SHOPIFY_CONNECTION_TTL,
+          useCache: !force,
+        });
 
-      if (!res.ok) {
-        throw new Error("Failed to load the Shopify destination");
+        setShopifyConnection(data);
+
+        let nextStatus: ConnectionStatusTag = "Not Connected";
+
+        if (data.connected) {
+          nextStatus = "Connected";
+        } else if (data.status === "PENDING") {
+          nextStatus = "Pending";
+        }
+
+        setShopifyStatus(nextStatus);
+      } catch (error) {
+        console.error("Shopify connection check failed:", error);
+        setShopifyConnection(null);
+        setShopifyStatus("Not Connected");
+      } finally {
+        setShopifyChecking(false);
       }
-
-      const data: ShopifyImportConnection = await res.json();
-
-      setShopifyConnection(data);
-
-      let nextStatus: ConnectionStatusTag = "Not Connected";
-
-      if (data.connected) {
-        nextStatus = "Connected";
-      } else if (data.status === "PENDING") {
-        nextStatus = "Pending";
-      }
-
-      setShopifyStatus(nextStatus);
-    } catch (error) {
-      console.error("Shopify connection check failed:", error);
-      setShopifyConnection(null);
-      setShopifyStatus("Not Connected");
-    } finally {
-      setShopifyChecking(false);
-    }
-  }, [activeProject, isSuitableProject]);
+    },
+    [activeProject, isSuitableProject],
+  );
 
   useEffect(() => {
     checkWordPressConnection();
@@ -210,12 +270,15 @@ export default function WpToShopifyDashboard() {
 
   // Live hand-off detection: the merchant completes Shopify OAuth in another
   // tab (the Connect link opens target="_blank"), so nothing pushes the flip
-  // back to this dashboard — poll while pending and refresh on window focus
-  // / tab visibility instead of requiring a manual reload.
+  // back to this dashboard — poll only while actually pending, and force a
+  // fresh (cache-bypassing) check on window focus instead of requiring a
+  // manual reload.
   useEffect(() => {
     if (!activeProject || !isSuitableProject || shopifyStatus === "Connected") {
       return;
     }
+
+    const pollFresh = () => checkShopifyConnection(true);
 
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -226,49 +289,39 @@ export default function WpToShopifyDashboard() {
       }
     };
     const start = () => {
-      if (!timer) timer = setInterval(checkShopifyConnection, 5000);
+      if (!timer) timer = setInterval(pollFresh, 5000);
     };
     const onVisibility = () =>
       document.visibilityState === "visible" ? start() : stop();
 
-    start();
-    window.addEventListener("focus", checkShopifyConnection);
+    // Only poll while OAuth is actually in-flight ("Pending"); a plain
+    // "Not Connected" destination would otherwise hit the API every 5s forever.
+    if (shopifyStatus === "Pending") {
+      start();
+    }
+
+    window.addEventListener("focus", pollFresh);
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       stop();
-      window.removeEventListener("focus", checkShopifyConnection);
+      window.removeEventListener("focus", pollFresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [activeProject, isSuitableProject, shopifyStatus, checkShopifyConnection]);
 
+  // ---------------------------------------------------------------------------
+  // Guards — these must stay *after* every hook above (see the note at the top
+  // of the component) so the hook order never changes between renders.
+  // ---------------------------------------------------------------------------
+
+  // Show loading state if project is still being initialized
   if (!activeProject) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center text-primary/60">
-        <TriangleAlert size={48} className="mb-4 text-primary/40" />
-        <h2 className="mb-2 text-xl font-semibold text-primary/80">
-          No project selected
-        </h2>
-        <p className="max-w-md text-center text-sm">
-          Pick a project from the sidebar to load the migration dashboard.
-        </p>
-      </div>
-    );
+    return <GlobalLoader />;
   }
 
   if (!isSuitableProject) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center text-primary/60">
-        <TriangleAlert size={48} className="mb-4 text-amber-500/60" />
-        <h2 className="mb-2 text-xl font-semibold text-primary/80">
-          Migration path is not suitable for this project
-        </h2>
-        <p className="max-w-md text-center text-sm">
-          WordPress to Shopify exports are only available for connected
-          WordPress sites.
-        </p>
-      </div>
-    );
+    return <GlobalLoader />;
   }
 
   const shopifyConnectUrl = shopifyConnection?.connectUrl ?? null;
@@ -310,26 +363,39 @@ export default function WpToShopifyDashboard() {
         [resource]: items,
       }));
 
-      return false;
+      return true;
     } catch (error) {
       console.error("Error fetching data", error);
       return false;
     }
   }
 
+  function estimateFor(type: WordPressResource) {
+    // Estimate keys are normalised to upper case by the estimator, while
+    // WordPress resource slugs are lower case — match on the normalised key.
+    const key = type.toUpperCase();
+    const entry = estimates[key];
+    if (!entry) return null;
+    return {
+      ...entry,
+      isFree: isBulkImageResource(key) && entry.credits === 0,
+    };
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-sm font-semibold tracking-tight">
-            Export WordPress Contents
-          </h2>
-
-          <p className="mt-1 text-sm text-primary/50">
-            Fetch data for each resource type and prepare individual Shopify
-            import ready files.
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="space-y-1.5">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">
+              WordPress → Shopify
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Choose what to export from your WordPress site.
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <ConnectionChip
             label="WordPress Source"
@@ -339,7 +405,7 @@ export default function WpToShopifyDashboard() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!wpChecking) checkWordPressConnection();
+                  if (!wpChecking) checkWordPressConnection(true);
                 }}
                 disabled={wpChecking}
                 title="Re-check WordPress connection"
@@ -376,7 +442,7 @@ export default function WpToShopifyDashboard() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!shopifyChecking) checkShopifyConnection();
+                    if (!shopifyChecking) checkShopifyConnection(true);
                   }}
                   disabled={shopifyChecking}
                   title="Re-check Shopify connection"
@@ -402,28 +468,35 @@ export default function WpToShopifyDashboard() {
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <EstimateStrip
+        totalCredits={totalCredits}
+        loading={estimatesLoading}
+        refreshing={estimatesRefreshing}
+        partial={estimatesPartial}
+        stale={stale}
+        onRefresh={refresh}
+      />
+
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {[...MMC_RESOURCES, ...WOO_RESOURCES].map((assetType) => {
           const type = assetType.toLocaleLowerCase() as WordPressResource;
-
-          const {
-            label,
-            description,
-            icon: Icon,
-            accent,
-          } = WORDPRESS_RESOURCE_CONFIG[type];
+          const config = WORDPRESS_RESOURCE_CONFIG[type];
+          const count = (wordPressData[assetType] as any[]).length;
+          const entry = estimateFor(assetType);
 
           return (
-            <ResourceCard
+            <WpAssetCard
               key={assetType}
-              accent={accent}
-              icon={Icon}
-              activeProject={activeProject}
               type={assetType}
-              label={label}
-              description={description}
-              count={(wordPressData[assetType] as any[]).length}
-              fetchResourceTrigger={async () => await fetchResource(assetType)}
+              label={config.label}
+              description={config.description}
+              icon={config.icon}
+              accent={config.accent}
+              count={count}
+              activeProject={activeProject}
+              fetchResource={fetchResource}
+              estimate={entry}
+              estimateLoading={estimatesLoading}
             />
           );
         })}
@@ -432,94 +505,51 @@ export default function WpToShopifyDashboard() {
   );
 }
 
-function ResourceCard({
-  accent,
-  icon: Icon,
-  activeProject,
+function WpAssetCard({
   type,
-  description,
   label,
+  description,
+  icon: Icon,
+  accent,
   count,
-  fetchResourceTrigger,
+  activeProject,
+  fetchResource,
+  estimate,
+  estimateLoading,
 }: {
-  accent: string;
-  icon: ElementType;
-  activeProject: string;
   type: WordPressResource;
-  description: string;
   label: string;
+  description: string;
+  icon: ElementType;
+  accent: string;
   count: number;
-  fetchResourceTrigger: () => Promise<boolean>;
+  activeProject: string;
+  fetchResource: (resource: WordPressResource) => Promise<boolean>;
+  estimate: (ResourceEstimate & { isFree: boolean }) | null;
+  estimateLoading: boolean;
 }) {
-  const router = useRouter();
   const [assetLoading, setAssetLoading] = useState(false);
 
   return (
-    <div className="group relative flex flex-col gap-4 rounded-xl border border-primary/10 bg-background p-5 shadow-sm transition-all hover:border-primary/20 hover:shadow-md">
-      <div className="flex items-start justify-between">
-        <div
-          className={`flex h-10 w-10 items-center justify-center rounded-lg ${accent}`}
-        >
-          <Icon size={20} />
-        </div>
-
-        {assetLoading && (
-          <Loader2Icon size={16} className="animate-spin text-primary/40" />
-        )}
-
-        {!assetLoading && count > 0 && (
-          <span
-            className="cursor-pointer text-xs font-semibold text-blue-500 hover:underline"
-            onClick={() =>
-              router.push(
-                `/dashboard/${encodeURIComponent(activeProject)}/export/${
-                  WORDPRESS_RESOURCE_CONFIG[type].type
-                }`,
-              )
-            }
-          >
-            Export
-          </span>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium">{label}</h3>
-        <p className="text-xs leading-relaxed text-primary/50">{description}</p>
-      </div>
-
-      <div className="mt-auto flex items-center justify-between pt-2">
-        <span className="text-xs font-medium text-primary/70">
-          {count} item{count === 1 ? "" : "s"} loaded
-        </span>
-
-        <button
-          type="button"
-          onClick={async () => {
-            setAssetLoading(true);
-            const bool = await fetchResourceTrigger();
-
-            if (!bool) {
-              setAssetLoading(false);
-            }
-          }}
-          disabled={assetLoading}
-          className="inline-flex items-center gap-1 rounded-md border border-primary/10 bg-primary/5 px-2.5 py-1 text-xs font-medium transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {assetLoading ? (
-            "Loading..."
-          ) : (
-            <>
-              Fetch
-              <ArrowRightIcon
-                size={12}
-                className="transition-transform group-hover:translate-x-0.5"
-              />
-            </>
-          )}
-        </button>
-      </div>
-    </div>
+    <AssetCard
+      type={type}
+      label={label}
+      description={description}
+      icon={({ className }: { className?: string }) => (
+        <Icon size={20} className={className} />
+      )}
+      accent={accent}
+      count={assetLoading ? null : count}
+      isLoading={assetLoading}
+      onFetch={async () => {
+        setAssetLoading(true);
+        const done = await fetchResource(type);
+        if (done) setAssetLoading(false);
+      }}
+      exportHref={`/dashboard/${encodeURIComponent(activeProject)}/export/${WORDPRESS_RESOURCE_CONFIG[type].type}`}
+      estimate={estimate}
+      estimateLoading={estimateLoading}
+    />
   );
 }
 

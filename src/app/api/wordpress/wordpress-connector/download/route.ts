@@ -10,10 +10,13 @@ const PLUGIN_FOLDER_NAME = "migration-master-connector";
 export async function GET(request: NextRequest) {
   const token = request.nextUrl.searchParams.get("token")?.trim();
   const appUrl = request.nextUrl.searchParams.get("appUrl")?.trim();
-  const projectName = request.nextUrl.searchParams.get("projectName")?.trim() ?? "";
+  const projectName =
+    request.nextUrl.searchParams.get("projectName")?.trim() ?? "";
 
   if (!token || !appUrl) {
-    return NextResponse.redirect(new URL("/wordpress-source-connector.zip", request.url));
+    return NextResponse.redirect(
+      new URL("/wordpress-source-connector.zip", request.url),
+    );
   }
 
   try {

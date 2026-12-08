@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 import { ArrowRight, Eye, EyeOff, ShoppingBag } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Container } from "@/components";
+import { AnimatedLoadingText } from "@/components/animated-loading-text";
 
 export default function Main() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -96,7 +99,7 @@ export default function Main() {
               </label>
               <button
                 type="button"
-                onClick={() => sendPromptForgotPassword()}
+                onClick={() => router.push("/auth/forgot-password")}
                 className="text-xs text-gray-400 transition hover:text-gray-600"
               >
                 Forgot password?
@@ -132,7 +135,7 @@ export default function Main() {
             disabled={loading}
             className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-default disabled:opacity-70"
           >
-            <span>{loading ? "Signing in" : "Sign in"}</span>
+            <AnimatedLoadingText text={loading ? "Signing in" : "Sign in"} loading={loading} />
             {!loading && <ArrowRight className="h-4 w-4" />}
           </button>
 
@@ -159,6 +162,4 @@ export default function Main() {
   );
 }
 
-function sendPromptForgotPassword() {
-  // placeholder action - wire up to a password reset flow
-}
+
