@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { Container } from "@/components";
+import { AnimatedLoadingText } from "@/components/animated-loading-text";
 
 const STRENGTH_COLORS = ["bg-red-500", "bg-amber-500", "bg-emerald-500"];
 const STRENGTH_LABELS = ["Weak", "Okay", "Strong"];
@@ -200,7 +201,10 @@ export default function SignUp() {
             disabled={loading}
             className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-default disabled:opacity-70"
           >
-            <span>{loading ? "Creating account" : "Create account"}</span>
+            <AnimatedLoadingText
+              text={loading ? "Creating account" : "Create account"}
+              loading={loading}
+            />
             {!loading && <ArrowRight className="h-4 w-4" />}
           </button>
 

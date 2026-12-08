@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowRight, Mail } from "lucide-react";
 import Link from "next/link";
 import { Container } from "@/components";
+import { AnimatedLoadingText } from "@/components/animated-loading-text";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -92,7 +93,7 @@ export default function ForgotPassword() {
               disabled={loading}
               className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-default disabled:opacity-70"
             >
-              <span>{loading ? "Sending" : "Send reset link"}</span>
+              <AnimatedLoadingText text={loading ? "Sending" : "Send reset link"} loading={loading} />
               {!loading && <ArrowRight className="h-4 w-4" />}
             </button>
 
