@@ -17,6 +17,7 @@ import {
   ShoppingCartIcon,
   TagsIcon,
   Ticket,
+  TriangleAlertIcon,
   UsersIcon,
 } from "lucide-react";
 import {
@@ -126,6 +127,18 @@ interface ShopifyImportConnection {
   connected: boolean;
   channelProvisioned?: boolean;
   connectUrl: string | null;
+  /**
+   * A link that re-authorises an already connected store.
+   *
+   * Only present when the store is missing scopes the app now needs — the
+   * case where the merchant has to approve access again before an import can
+   * finish.
+   */
+  reconnectUrl?: string | null;
+  /** The scopes this store has not approved, or null when they are unknown. */
+  missingScopes?: string[] | null;
+  /** Whether the store's granted scopes are known at all. */
+  scopesKnown?: boolean;
   credentials?: Record<string, unknown> | null;
 }
 
@@ -325,6 +338,12 @@ export default function WpToShopifyDashboard() {
   }
 
   const shopifyConnectUrl = shopifyConnection?.connectUrl ?? null;
+  // A store that authorised the app before a scope was added still holds the
+  // old, narrower grant. Every write it is missing fails with "Not authorized"
+  // part way through an import, so the dashboard offers the reconnect link
+  // rather than letting the merchant discover it as a failed import.
+  const shopifyReconnectUrl = shopifyConnection?.reconnectUrl ?? null;
+  const shopifyMissingScopes = shopifyConnection?.missingScopes ?? [];
 
   async function fetchResource(resource: WordPressResource) {
     if (!activeProject) return false;
@@ -439,6 +458,22 @@ export default function WpToShopifyDashboard() {
                   </a>
                 )}
 
+                {/* A connected store that is missing a scope gets a reconnect
+                    link instead: the channel is live, only the approval is
+                    not. */}
+                {shopifyStatus === "Connected" && shopifyReconnectUrl && (
+                  <a
+                    href={shopifyReconnectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Approve the additional access this import needs"
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium leading-5 text-amber-700 transition-colors hover:bg-amber-500/20"
+                  >
+                    Reconnect
+                    <ExternalLinkIcon size={11} />
+                  </a>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
@@ -465,6 +500,22 @@ export default function WpToShopifyDashboard() {
           {shopifyConnection?.channelProvisioned === false
             ? "Channel provisioning missing on Migration Master side — re-save the project to backfill."
             : "Waiting on Shopify approval — this panel refreshes automatically once you approve."}
+        </p>
+      )}
+
+      {/* The channel is connected but the store has not approved everything
+          the app asks for. Without this the merchant finds out when an import
+          fails, with no way to tell why. */}
+      {shopifyStatus === "Connected" && shopifyMissingScopes.length > 0 && (
+        <p className="-mt-1 mb-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-amber-700">
+          <TriangleAlertIcon size={11} className="shrink-0" />
+          <span>
+            This store still needs to approve{" "}
+            {shopifyMissingScopes.length === 1
+              ? "1 permission"
+              : `${shopifyMissingScopes.length} permissions`}{" "}
+            before some imports can run — use Reconnect to approve them.
+          </span>
         </p>
       )}
 

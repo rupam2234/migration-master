@@ -58,6 +58,15 @@ export type ImportResourceConfig = {
   requiresBlog: boolean;
   /** Whether the source records carry images the status card should count. */
   tracksImages: boolean;
+  /**
+   * Whether the resource has a public URL on the old site that a visitor would
+   * have used, and so can have a redirect created for it.
+   *
+   * Only content that had a page on the old site qualifies. Collections,
+   * customers, coupons and orders never had one a visitor could reach, so
+   * there is nothing to redirect.
+   */
+  supportsRedirects: boolean;
   /** How many items the SaaS may post per import request. */
   maxPerImport: number;
 };
@@ -85,6 +94,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: true,
     requiresBlog: false,
     tracksImages: true,
+    supportsRedirects: true,
     maxPerImport: 500,
   },
   {
@@ -100,6 +110,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: false,
     requiresBlog: false,
     tracksImages: false,
+    supportsRedirects: true,
     maxPerImport: 500,
   },
   {
@@ -115,6 +126,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: false,
     requiresBlog: true,
     tracksImages: false,
+    supportsRedirects: true,
     maxPerImport: 500,
   },
   {
@@ -130,6 +142,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: false,
     requiresBlog: false,
     tracksImages: false,
+    supportsRedirects: false,
     maxPerImport: 500,
   },
   {
@@ -145,6 +158,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: false,
     requiresBlog: false,
     tracksImages: false,
+    supportsRedirects: false,
     // Customers are PII and each one is a real record on the store, so a smaller
     // ceiling than content makes an accidental bulk import easier to stop.
     maxPerImport: 200,
@@ -161,6 +175,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: false,
     requiresBlog: false,
     tracksImages: false,
+    supportsRedirects: false,
     maxPerImport: 500,
   },
   {
@@ -176,6 +191,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     requiresLocation: false,
     requiresBlog: false,
     tracksImages: false,
+    supportsRedirects: false,
     // Orders are the most expensive record to write and cannot be undone in
     // Shopify once completed, so the ceiling is deliberately tight.
     maxPerImport: 100,

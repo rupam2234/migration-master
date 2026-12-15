@@ -183,6 +183,11 @@ export function ShopifyDirectImportPanel({
   const [categoryMapping] = useState<Record<string, string>>(
     savedCategoryMapping || {},
   );
+  // Whether an import should create a redirect from the old WordPress URL to
+  // the page it creates in Shopify. It is a merchant preference, so it is read
+  // and stored here, on the SaaS side, and the import route turns it into a
+  // per-item instruction for the connector.
+  const [createRedirects, setCreateRedirects] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollGeneration = useRef(0);
   const preflightGeneration = useRef(0);
@@ -365,6 +370,67 @@ export function ShopifyDirectImportPanel({
       if (exists) setBlogId(savedBlogId);
     }
   }, [savedBlogId, blogs, blogId]);
+
+  // Only resources that had a public URL on the old site have a path to
+  // redirect from. The resource config says which those are.
+  const redirectCapable = resource.supportsRedirects;
+
+  // The last value that was actually stored, so a failed save can put the
+  // checkbox back where it was.
+  const lastSavedRedirects = useRef(false);
+
+  /** Loads the redirect preference the merchant chose earlier. */
+  useEffect(() => {
+    if (!enabled || !redirectCapable) return;
+    let cancelled = false;
+    fetch("/api/wordpress/migration/import-settings", {
+      headers: { "x-projectName": projectName },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const value = data?.createRedirects === true;
+        lastSavedRedirects.current = value;
+        setCreateRedirects(value);
+      })
+      .catch(() => {
+        // Non-fatal: the default is no redirects, and the merchant can still
+        // turn them on.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, projectName, redirectCapable]);
+
+  /** Stores the redirect preference the moment the merchant changes it. */
+  const saveCreateRedirects = async (value: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/wordpress/migration/import-settings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-projectName": projectName,
+        },
+        body: JSON.stringify({ createRedirects: value }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message);
+      lastSavedRedirects.current = value;
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save the redirect setting",
+      );
+      // The import must not run with a setting the merchant cannot see, so the
+      // checkbox goes back to what is actually stored.
+      setCreateRedirects(lastSavedRedirects.current);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Persist category→collection mapping so the merchant does not re-map on every visit.
   // Only products/categories need this; no-op for other resources.
@@ -730,6 +796,25 @@ export function ShopifyDirectImportPanel({
               </option>
             ))}
           </select>
+        )}
+        {redirectCapable && (
+          <label
+            className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs text-muted-foreground"
+            title="Creates a Shopify redirect from the old WordPress URL to the imported page, so links that already exist keep working."
+          >
+            <input
+              type="checkbox"
+              checked={createRedirects}
+              disabled={checking || submitting || running}
+              onChange={(event) => {
+                const value = event.target.checked;
+                setCreateRedirects(value);
+                void saveCreateRedirects(value);
+              }}
+              className="h-3.5 w-3.5 accent-emerald-600"
+            />
+            Redirect old URLs
+          </label>
         )}
         {preflightBusy ? (
           <Button size="sm" disabled>

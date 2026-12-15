@@ -73,6 +73,10 @@ export function normalizeImportRecord(
           handle: text(record.slug),
           bodyHtml: renderedBody(record),
           published: record.status === "publish",
+          // The URL the page had on the old site, so a redirect can be created
+          // for it. The connector turns this into the redirect target, because
+          // only it knows the handle Shopify gave the new page.
+          sourceUrl: text(record.permalink),
         },
       };
     case "articles":
@@ -90,6 +94,10 @@ export function normalizeImportRecord(
           tags: nameList(record.tags),
           published: record.status === "publish",
           publishDate: text(record.date),
+          // The URL the post had on the old site, so a redirect can be created
+          // for it. The connector turns this into the redirect target, because
+          // only it knows the handles Shopify gave the new article and its blog.
+          sourceUrl: text(record.permalink),
         },
       };
     case "collections":

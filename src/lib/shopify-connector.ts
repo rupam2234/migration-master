@@ -21,6 +21,23 @@ export type ShopifyConnectorStatus = {
     scope: string | null;
     expiresAt: string | null;
   } | null;
+  /**
+   * Whether the store's granted scopes are known at all.
+   *
+   * A session that predates scope tracking has no recorded scope. That is a
+   * different state from "missing scopes", and it must not be reported as a
+   * list of permissions the store has not approved — it may well hold them.
+   */
+  scopesKnown?: boolean;
+  /**
+   * The scopes this store has not approved yet, or null when they are unknown.
+   *
+   * A store that authorised the app before a scope was added still holds the
+   * old, narrower grant, so every write it is missing fails with "Not
+   * authorized" part way through an import.
+   */
+  missingScopes?: string[] | null;
+  requiredScopes?: string[];
   serverTimeUtc: string;
 };
 

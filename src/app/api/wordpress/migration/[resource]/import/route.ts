@@ -9,6 +9,7 @@ import { checkSelectedRecords } from "@/lib/import-catalog";
 import { getImportResource } from "@/lib/import-resources";
 import { normalizeItemIds } from "@/lib/credit-ownership";
 import { previewImportCredits } from "@/lib/import-credits";
+import { sourcePathFor } from "@/lib/import-redirects";
 import {
   parseReplacements,
   rewritePayloadHtml,
@@ -208,6 +209,13 @@ export async function POST(
     const replacements: ContentReplacement[] = parseReplacements(
       destination?.destination_credentials?.contentReplacements,
     );
+    // Redirects are the merchant's choice, so the setting is read here, on the
+    // SaaS side, and each authorised item carries the path it used to live at.
+    // The connector turns that path into a Shopify redirect pointing at the
+    // page it actually created, which only it knows.
+    const createRedirects =
+      resource.supportsRedirects &&
+      destination?.destination_credentials?.createRedirects === true;
     const created = [];
     for (let index = 0; index < selected.length; index += BATCH_SIZE) {
       const batch = selected.slice(index, index + BATCH_SIZE);
@@ -216,9 +224,8 @@ export async function POST(
           connectionId: String(destination.id),
           channelSecret,
           resource: resource.key,
-          items: batch.map((entry) => ({
-            externalId: entry.record.sourceId,
-            payload: rewritePayloadHtml(
+          items: batch.map((entry) => {
+            const payload = rewritePayloadHtml(
               {
                 ...entry.record.payload,
                 // The inventory location is a Shopify-side setting, not a source
@@ -228,8 +235,18 @@ export async function POST(
                 ...(blogId ? { blogId } : {}),
               } as Record<string, unknown>,
               replacements,
-            ),
-          })),
+            );
+            if (createRedirects) {
+              const from = sourcePathFor(
+                entry.record.payload,
+                source.siteUrl ?? "",
+              );
+              // The directive is added after the content replacements, so a
+              // find/replace rule can never rewrite a URL path.
+              if (from) payload.redirect = { from };
+            }
+            return { externalId: entry.record.sourceId, payload };
+          }),
         }),
       );
     }
