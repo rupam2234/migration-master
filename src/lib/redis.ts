@@ -33,8 +33,11 @@ let backend: RedisCompat | null = null;
 function resolveBackend(): RedisCompat {
   if (backend) return backend;
 
-  const restUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const restToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  // Vercel injects KV_REST_API_* for its Upstash integration; local .env uses
+  // UPSTASH_REDIS_REST_*. Accept either so the same code runs in both.
+  const restUrl = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
+  const restToken =
+    process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
 
   if (restUrl && restToken) {
     // automaticDeserialization:false = byte-parity with stored sessions.
@@ -83,7 +86,7 @@ function resolveBackend(): RedisCompat {
   }
 
   throw new Error(
-    "Upstash Redis is not configured: set UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN in .env",
+    "Upstash Redis is not configured: set KV_REST_API_URL + KV_REST_API_TOKEN (Vercel) or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN in .env",
   );
 }
 

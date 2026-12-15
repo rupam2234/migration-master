@@ -103,6 +103,11 @@ export type PipelineState = {
   totalBatches: number;
   processed: number;
   error: string | null;
+  /**
+   * The export job id, kept after the run so a support request can name the
+   * exact job instead of asking the merchant to describe what happened.
+   */
+  jobId: string | null;
 };
 
 export const IDLE_PIPELINE: PipelineState = {
@@ -111,6 +116,7 @@ export const IDLE_PIPELINE: PipelineState = {
   totalBatches: 0,
   processed: 0,
   error: null,
+  jobId: null,
 };
 
 export type SnapshotMeta = {

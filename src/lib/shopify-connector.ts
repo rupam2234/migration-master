@@ -156,6 +156,8 @@ export type ShopifyImportJob = {
 
 export type ShopifyBlog = { id: string; title: string; handle: string };
 
+export type ShopifyCollection = { id: string; title: string; handle: string };
+
 /**
  * The store's blogs.
  *
@@ -176,6 +178,28 @@ export async function listShopifyBlogs(input: {
   });
   if (body.error?.message) throw new Error(body.error.message);
   return (body.blogs ?? []) as ShopifyBlog[];
+}
+
+/**
+ * The store's collections.
+ *
+ * WordPress categories can be mapped to Shopify collections so imported
+ * products/articles land in the right place. Requires `read_content`.
+ */
+export async function listShopifyCollections(input: {
+  connectionId: string;
+  channelSecret: string;
+}) {
+  const body = await callShopifyConnector<{
+    collections?: Array<{ id: string; title: string; handle: string }>;
+    error?: { message?: string };
+  }>({
+    connectionId: input.connectionId,
+    channelSecret: input.channelSecret,
+    path: "/api/mm/v1/collections",
+  });
+  if (body.error?.message) throw new Error(body.error.message);
+  return (body.collections ?? []) as ShopifyCollection[];
 }
 
 export function createShopifyImportJob(input: {

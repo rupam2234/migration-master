@@ -77,7 +77,7 @@ const RESOURCE_LIST: ImportResourceConfig[] = [
     label: "Product",
     labelPlural: "products",
     blurb:
-      "Choose the Shopify inventory location where imported stock should be counted, then validate and import your products.",
+      "Validate your products and import them straight into your Shopify store.",
     source: "woo",
     wooPath: "products",
     creditScope: "products",
@@ -197,6 +197,7 @@ const BY_KEY = new Map(RESOURCE_LIST.map((entry) => [entry.key, entry]));
 export const EXPORT_SLUG_TO_IMPORT: Record<string, ImportResourceKey> = {
   PRODUCTS: "products",
   PAGES: "pages",
+  POSTS: "articles",
   BLOGS: "articles",
   ARTICLES: "articles",
   CATEGORIES: "collections",
