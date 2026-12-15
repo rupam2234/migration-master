@@ -2,21 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@media (prefers-color-scheme: white) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ffffff;
-  }
-}
-
+/*
+ * `--background` and `--foreground` are declared once, inside `@layer base`, as
+ * HSL triplets (`0 0% 100%`) because Tailwind resolves them through
+ * `hsl(var(--background))`.
+ *
+ * They must not be redeclared outside a layer. Unlayered declarations outrank
+ * layered ones regardless of specificity, so a plain hex value here replaced
+ * the triplet and made every `hsl(var(--background))` invalid — which
+ * silently rendered every `bg-background` element transparent.
+ */
 body {
-  color: var(--foreground);
-  background: var(--background);
+  color: hsl(var(--foreground));
+  background: hsl(var(--background));
   font-family: Arial, Helvetica, sans-serif;
 }
 

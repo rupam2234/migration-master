@@ -61,8 +61,7 @@ export async function GET(req: NextRequest) {
 
     // Values are embedded verbatim: the Shopify connector validates
     // shop === destination_address and connectionId === migration_connections.id
-    // before starting OAuth. Once connected, re-initiating would be rejected
-    // ("Invalid or expired connection"), so no connectUrl is returned.
+    // before starting OAuth.
     let connectUrl: string | null = null;
 
     if (!connected && project.id && project.destination_address) {
@@ -89,6 +88,31 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // A store that authorised the app before a scope was added still holds the
+    // old, narrower grant. Every write it is missing then fails with "Not
+    // authorized" part way through an import, which the merchant cannot
+    // diagnose or fix from the dashboard.
+    //
+    // Re-authorising is a fresh OAuth round trip, which the connector only
+    // starts for an explicitly requested re-authorisation — a plain connect
+    // link is refused for an already connected project.
+    const missingScopes = connectorStatus?.missingScopes ?? null;
+    const scopesKnown = connectorStatus?.scopesKnown === true;
+    let reconnectUrl: string | null = null;
+
+    if (
+      connected &&
+      project.id &&
+      project.destination_address &&
+      (missingScopes?.length ?? 0) > 0
+    ) {
+      const url = new URL("/auth/start", getShopifyConnectorUrl());
+      url.searchParams.set("shop", project.destination_address);
+      url.searchParams.set("connectionId", project.id);
+      url.searchParams.set("reauthorize", "1");
+      reconnectUrl = url.toString();
+    }
+
     return NextResponse.json({
       id: project.id,
       projectName: project.project_name,
@@ -99,6 +123,9 @@ export async function GET(req: NextRequest) {
       connectorUrl: getShopifyConnectorUrl(),
       connectorStatus,
       connectUrl,
+      reconnectUrl,
+      missingScopes,
+      scopesKnown,
       ...(connected
         ? { credentials: sanitizeCredentials(project.destination_credentials) }
         : {}),

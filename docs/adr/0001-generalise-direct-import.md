@@ -26,11 +26,13 @@ Short answer: **the architecture already supports it; the write path does not.**
 | `ResourceMapping` | unique on `(connectionId, resourceType, externalId)` — idempotency is per-resource by construction |
 | Job lifecycle | `createImportJob`, `processImportJob`, `serializeJob`, `syncJobCounters` all accept `resource` as data |
 | Billing | `ItemScope = {direction, resource}`; `quoteOwnedCredits` / `settleOwnedItemCredits` in `src/lib/credit-ownership.ts` are generic |
-| **Shopify scopes** | `write_content` is already granted — covers pages, articles, blogs and collections |
+| **Shopify scopes** | `write_content` is already granted — covers pages, articles and blogs. Collections are **not** covered by it: Shopify requires `write_products` for `collectionCreate`/`collectionUpdate`. |
 
-The scopes row is the most consequential finding: **pages, posts and categories
-need no new Shopify permissions, no merchant re-authorisation and no App Store
-review.** `write_customers` and `write_draftorders` are *not* requested, so
+The scopes row is the most consequential finding: **pages and posts need no new
+Shopify permissions, no merchant re-authorisation and no App Store review.**
+Categories do need `write_products`, which the connector already held for the
+products pipeline, so no new scope is required there either.
+`write_customers` and `write_draft_orders` are *not* requested, so
 customers and orders are a materially different proposition.
 
 ### What is hard-coded to products
@@ -66,7 +68,7 @@ The connector side is implemented:
   `customers`, `coupons`, `orders`.
 - `app/services/import/resource-registry.ts` — the single dispatch table; the
   `resource !== "products"` route guard now consults it.
-- `write_discounts`, `write_customers` and `write_draftorders` added to
+- `write_discounts`, `write_customers` and `write_draft_orders` added to
   `shopify.app.migration-master-connector.toml`.
 
 Products deliberately keep their existing pipeline: it settles media across
@@ -154,10 +156,10 @@ Order follows `REVERSE_MIGRATION_PLAN.md` §Phase 3.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Products | `productSet` | — | **done** | reference implementation |
 | 2 | Pages | `pageCreate` | no (`write_content`) | ~2d | no variants, media or collections. Best effort-to-value ratio. |
-| 3 | Categories | `collectionCreate` | no (`write_content`) | ~2–3d | see ordering risk below |
+| 3 | Categories | `collectionCreate` | no (`write_products`) | ~2–3d | see ordering risk below |
 | 4 | Posts | `articleCreate` | no (`write_content`) | ~2–3d | requires a **target blog id** — adds a settings dimension |
 | 5 | Customers | `customerCreate` | **yes** — `write_customers` | ~3d | Protected Customer Data approval needed for App Store distribution |
-| 6 | Orders | `draftOrderCreate` | **yes** — `write_draftorders` | ~3–4d | historical dates cannot be preserved faithfully; draft-order workaround only |
+| 6 | Orders | `draftOrderCreate` | **yes** — `write_draft_orders` | ~3–4d | historical dates cannot be preserved faithfully; draft-order workaround only |
 
 ---
 
@@ -216,6 +218,29 @@ do not.
 URLs do not 404. This is not implemented for products either, but it matters far
 more for pages and posts, which are typically linked from elsewhere. Decide
 whether it is in scope for the first non-product resource.
+
+**Resolved — implemented, in scope.** The split follows the ownership table in
+`REVERSE_MIGRATION_PLAN.md`: the SaaS owns the *decision* to redirect, and the
+connector owns the *execution*, because only the connector knows the handle
+Shopify actually gave the new page (a requested handle that is already taken
+comes back changed).
+
+- **SaaS** — `createRedirects` lives in `destination_credentials` and is exposed
+  by `GET/POST /api/wordpress/migration/import-settings` and a "Redirect old
+  URLs" checkbox on the import panel. When it is on, the import route attaches
+  `redirect: { from }` to each authorised item, where `from` is the path the old
+  site served (`src/lib/import-redirects.ts`).
+- **Connector** — `createRedirect` in `writer-shared.ts` reads the directive,
+  looks the path up, and creates or repoints the Shopify redirect. It uses a
+  store-relative target (`/pages/<handle>`, `/blogs/<blog>/<article>`,
+  `/products/<handle>`) so the redirect survives a change of domain.
+- **Scope** — `write_online_store_navigation` was added. It is a new scope, so
+  merchants must re-authorise, the same trade-off the three scopes in this ADR
+  already made. A rejected redirect is reported as a warning on the item; the
+  content itself is still imported.
+
+Redirects are **not** created for collections, customers, coupons or orders:
+none of them have a public URL on the old site that a visitor would have used.
 
 ---
 

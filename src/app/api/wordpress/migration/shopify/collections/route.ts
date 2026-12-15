@@ -71,7 +71,6 @@ export async function POST(req: NextRequest) {
     createRedirects?: boolean;
   } | null;
   const categoryMapping = body?.categoryMapping ?? {};
-  const createRedirects = body?.createRedirects ?? false;
   for (const collectionId of Object.values(categoryMapping)) {
     if (typeof collectionId !== "string" || !collectionId.startsWith("gid://shopify/Collection/")) {
       return NextResponse.json(
@@ -108,13 +107,16 @@ export async function POST(req: NextRequest) {
     const credentials = {
       ...(project.destination_credentials ?? {}),
       categoryMapping,
-      createRedirects,
     };
+    // The redirect preference is not this route's business: it is stored with
+    // the other import settings. Writing it here would reset the merchant's
+    // choice every time a category mapping was saved, because this request
+    // never carries the current value.
     await pool.query(
       `UPDATE migration_connections SET destination_credentials = $1, updated_at = NOW() WHERE id = $2`,
       [credentials, project.id],
     );
-    return NextResponse.json({ categoryMapping, createRedirects });
+    return NextResponse.json({ categoryMapping });
   } catch (err) {
     return NextResponse.json(
       { message: err instanceof Error ? err.message : "Unable to save settings" },
