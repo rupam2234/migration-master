@@ -1,0 +1,12 @@
+# Keep local environment files out of deployment uploads.
+# `vercel link` writes the project's production secrets (including a live
+# VERCEL_OIDC_TOKEN) into .env.local; the remote build gets the same values
+# from the Vercel project's environment settings, so these files must never
+# be shipped as part of the source bundle.
+.env*
+.vercel
+
+# Build artefacts and logs
+node_modules
+.next
+*.log
