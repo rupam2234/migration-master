@@ -6,13 +6,12 @@ import {
   CircleDashedIcon,
   LoaderIcon,
   PlayIcon,
-  SaveIcon,
+  RefreshCwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedLoadingText } from "@/components/animated-loading-text";
 import type { ImportResourceConfig } from "@/lib/import-resources";
-
-type Location = { id: string; name: string };
 
 /** One checked record, as trimmed by the preflight route for the browser. */
 type CheckedRecord = {
@@ -24,6 +23,16 @@ type CheckedRecord = {
 type Preflight = {
   counts: { valid: number; invalid: number; warnings: number };
   records: CheckedRecord[];
+  /** Shopify destination readiness for the direct-import direction. */
+  shopify?: {
+    connected: boolean;
+    channelProvisioned: boolean;
+    ready: boolean;
+    reasons: string[];
+    blogs: number;
+    savedLocationOk: boolean;
+    savedBlogOk: boolean;
+  };
 };
 
 /**
@@ -119,6 +128,8 @@ export function ShopifyDirectImportPanel({
   active,
   resource,
   selectedIds,
+  savedBlogId,
+  savedCategoryMapping,
 }: {
   projectName: string;
   /** Whether this project/resource can use the panel at all. */
@@ -139,12 +150,18 @@ export function ShopifyDirectImportPanel({
    */
   resource: ImportResourceConfig;
   selectedIds: string[];
+  /** Previously saved blog ID for posts/articles, restored on mount. */
+  savedBlogId?: string | null;
+  /** Previously saved category → collection mapping, restored on mount. */
+  savedCategoryMapping?: Record<string, string>;
 }) {
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [locationId, setLocationId] = useState("");
-  const [locationSaved, setLocationSaved] = useState(false);
+  const [blogSaved, setBlogSaved] = useState(false);
   const [preflight, setPreflight] = useState<Preflight | null>(null);
   const [preflightBusy, setPreflightBusy] = useState(false);
+  // True once an import has consumed the current preflight, so the button
+  // returns to "Check preflight" instead of offering another import on top of
+  // a catalog check that predates the run.
+  const [preflightStale, setPreflightStale] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -152,7 +169,6 @@ export function ShopifyDirectImportPanel({
   // the card has to show that it is waiting rather than looking idle.
   const [ticking, setTicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [locationsLoading, setLocationsLoading] = useState(false);
   // Set when the import was refused for credits, so the card can explain how to
   // get under the limit instead of only reporting that it failed.
   const [creditBlock, setCreditBlock] = useState<{
@@ -164,6 +180,9 @@ export function ShopifyDirectImportPanel({
   // article import cannot start until the merchant picks one.
   const [blogId, setBlogId] = useState("");
   const [blogs, setBlogs] = useState<{ id: string; title: string }[]>([]);
+  const [categoryMapping] = useState<Record<string, string>>(
+    savedCategoryMapping || {},
+  );
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollGeneration = useRef(0);
   const preflightGeneration = useRef(0);
@@ -209,6 +228,7 @@ export function ShopifyDirectImportPanel({
     const existing = preflightInflight.current.get(preflightKey);
     if (existing) return existing;
 
+    setPreflightStale(false);
     setPreflightBusy(true);
     const request = (async () => {
       try {
@@ -245,12 +265,13 @@ export function ShopifyDirectImportPanel({
   useEffect(() => {
     if (!enabled) return;
     setPreflight(null);
+    setPreflightStale(false);
     setCreditBlock(null);
     setError(null);
 
     // Posts have no safe default blog, so the list is fetched and the merchant
-    // chooses. A single-blog store is pre-selected, since there is only one
-    // sensible answer.
+    // chooses. A previously saved blog is restored; if none is saved but the
+    // store has a single blog, that one is pre-selected.
     if (resource.requiresBlog) {
       fetch("/api/wordpress/migration/shopify/blogs", {
         headers: { "x-projectName": projectName },
@@ -258,8 +279,16 @@ export function ShopifyDirectImportPanel({
         .then((response) =>
           response.json().then((body) => {
             if (!response.ok) throw new Error(body.message);
-            setBlogs(body.blogs ?? []);
-            if ((body.blogs ?? []).length === 1) setBlogId(body.blogs[0].id);
+            const blogList = body.blogs ?? [];
+            setBlogs(blogList);
+            if (
+              savedBlogId &&
+              blogList.some((b: { id: string }) => b.id === savedBlogId)
+            ) {
+              setBlogId(savedBlogId);
+            } else if (blogList.length === 1) {
+              setBlogId(blogList[0].id);
+            }
           }),
         )
         .catch((err) =>
@@ -267,44 +296,13 @@ export function ShopifyDirectImportPanel({
         );
     }
 
-    // Only products carry stock, so only they need an inventory location. Every
-    // other resource would otherwise be blocked on a picker that does not apply
-    // to it — and would trigger a connector call on every page load for nothing.
-    if (!resource.requiresLocation) {
-      setLocations([]);
-      setLocationId("");
-      setLocationSaved(true);
-      void loadPreflight();
-      return;
-    }
-
-    setLocationsLoading(true);
-    setLocationSaved(false);
-    fetch("/api/wordpress/migration/shopify/locations", {
-      headers: { "x-projectName": projectName },
-    })
-      .then((response) =>
-        response.json().then((body) => {
-          if (!response.ok) throw new Error(body.message);
-          setLocations(body.locations ?? []);
-          setLocationId(body.selectedLocationId ?? "");
-          setLocationSaved(Boolean(body.selectedLocationId));
-          // A location was already saved in an earlier visit: restore the
-          // completed check instead of making the merchant re-run it.
-          if (body.selectedLocationId) void loadPreflight();
-        }),
-      )
-      .catch((err) =>
-        setError(
-          err instanceof Error ? err.message : "Unable to load locations",
-        ),
-      )
-      .finally(() => setLocationsLoading(false));
+    // The inventory location is chosen server-side (first active location, then
+    // persisted), so there is no picker here.
   }, [
     enabled,
     projectName,
-    resource.requiresLocation,
     resource.requiresBlog,
+    resource.key,
     loadPreflight,
   ]);
 
@@ -325,37 +323,91 @@ export function ShopifyDirectImportPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  const saveLocation = async () => {
-    if (!locationId) return;
+  const saveBlog = async () => {
+    if (!blogId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/wordpress/migration/shopify/blogs", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-projectName": projectName,
+        },
+        body: JSON.stringify({ blogId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message);
+      setBlogSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save blog");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Persist blog choice so the merchant does not re-pick on every visit.
+  // Only posts need this; no-op for other resources. A ref tracks the last
+  // saved value so the effect only fires when blogId actually changes, not
+  // on every render (the save function is recreated each render).
+  const lastSavedBlogId = useRef<string>("");
+  useEffect(() => {
+    if (!resource.requiresBlog || !blogId || blogId === lastSavedBlogId.current)
+      return;
+    lastSavedBlogId.current = blogId;
+    void saveBlog();
+  }, [blogId, resource.requiresBlog]);
+
+  // Initialize saved blog from props on mount.
+  useEffect(() => {
+    if (savedBlogId && savedBlogId !== blogId && blogs.length > 0) {
+      const exists = blogs.some((b) => b.id === savedBlogId);
+      if (exists) setBlogId(savedBlogId);
+    }
+  }, [savedBlogId, blogs, blogId]);
+
+  // Persist category→collection mapping so the merchant does not re-map on every visit.
+  // Only products/categories need this; no-op for other resources.
+  const saveCategoryMapping = async () => {
+    if (!categoryMapping || Object.keys(categoryMapping).length === 0) return;
     setBusy(true);
     setError(null);
     try {
       const response = await fetch(
-        "/api/wordpress/migration/shopify/locations",
+        "/api/wordpress/migration/shopify/collections",
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "x-projectName": projectName,
           },
-          body: JSON.stringify({ locationId }),
+          body: JSON.stringify({ categoryMapping }),
         },
       );
       const body = await response.json();
       if (!response.ok) throw new Error(body.message);
-      setLocationSaved(true);
-      // Saving a location only decides where stock is counted, so the existing
-      // check still describes the catalog. The cached read is reused instead of
-      // forcing a re-crawl, which is what made the button sit on a spinner for
-      // as long as it took to walk the whole store. A check that is missing
-      // still runs, so the button is never left with nothing to import.
-      if (!preflight) await loadPreflight();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save location");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save collection mapping",
+      );
     } finally {
       setBusy(false);
     }
   };
+
+  const lastSavedMapping = useRef<string>(
+    JSON.stringify(savedCategoryMapping || {}),
+  );
+  useEffect(() => {
+    if (resource.key !== "products" && resource.key !== "collections") return;
+    const serialized = JSON.stringify(categoryMapping);
+    if (serialized === lastSavedMapping.current) return;
+    if (!categoryMapping || Object.keys(categoryMapping).length === 0) return;
+    lastSavedMapping.current = serialized;
+    void saveCategoryMapping();
+  }, [categoryMapping, resource.key]);
 
   /**
    * Drives every in-flight job forward by one slice and renders what really
@@ -434,12 +486,11 @@ export function ShopifyDirectImportPanel({
           TICK_INTERVAL_MS,
         );
       } else {
-        // The batch settled: the "ready / blocked" summary no longer describes
-        // the catalog the merchant just pushed to Shopify, so refresh it against
-        // the source instead of leaving the pre-import numbers on screen.
-        // The cached read is enough here — this is a UI refresh, not the
-        // merchant asking for fresh validation.
-        void loadPreflight();
+        // The batch settled, so the checked catalog was consumed by the import.
+        // Mark it stale: the button returns to "Check preflight" and the
+        // merchant re-validates before importing again, instead of offering an
+        // "Import" button on top of numbers that no longer describe Shopify.
+        setPreflightStale(true);
       }
     } catch {
       setTicking(false);
@@ -453,6 +504,7 @@ export function ShopifyDirectImportPanel({
     pollGeneration.current += 1;
     setError(null);
     setJobs([]);
+    setPreflightStale(false);
     // Flip the first status pointer in the same tick as the click, so the card
     // reacts instantly instead of waiting for the batch request to return.
     setSubmitting(true);
@@ -490,12 +542,10 @@ export function ShopifyDirectImportPanel({
       if (created.some((job) => RUNNING_STATES.includes(job.status))) {
         void driveJobs(created);
       } else {
-        // Every product settled inside the submit request, so the "ready /
-        // blocked" numbers on screen no longer describe the Shopify catalog.
-        // The cached read is enough: an import writes to Shopify, it does not
-        // change WooCommerce, and forcing a refresh here re-crawled the entire
-        // store on every run.
-        void loadPreflight();
+        // Every product settled inside the submit request, so the checked
+        // catalog was consumed by the import: mark it stale and let the button
+        // fall back to "Check preflight" for the next run.
+        setPreflightStale(true);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");
@@ -643,21 +693,17 @@ export function ShopifyDirectImportPanel({
           ? `Writing ${resource.labelPlural} ${Math.min(recordsDone + 1, total)} of ${total}…`
           : "Queued";
   const checking = busy || preflightBusy;
-  const actionLabel = submitting
-    ? "Starting import..."
-    : locationsLoading
-      ? "Loading locations..."
-      : busy
-        ? "Saving location..."
-        : preflightBusy
-          ? preflight
-            ? `Re-checking ${resource.labelPlural}...`
-            : `Checking ${resource.labelPlural}...`
-          : preflight
-            ? resource.requiresLocation && !locationSaved
-              ? "Save the location to continue"
-              : `Import ready ${resource.labelPlural}`
-            : `Save & check ${resource.labelPlural}`;
+  const shopifyReady = preflight?.shopify?.ready ?? true;
+  const shopifyReasons = preflight?.shopify?.reasons ?? [];
+  const canImport = Boolean(
+    preflight &&
+    shopifyReady &&
+    selectedIds.length > 0 &&
+    !(resource.requiresBlog && !blogId) &&
+    !checking &&
+    !submitting &&
+    !running,
+  );
 
   return (
     <section className="min-w-0">
@@ -668,32 +714,6 @@ export function ShopifyDirectImportPanel({
       {error && <p className="mt-1.5 text-[11px] text-red-600">{error}</p>}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        {resource.requiresLocation && (
-          <select
-            value={locationId}
-            disabled={locationsLoading || checking}
-            onChange={(event) => {
-              setLocationId(event.target.value);
-              setLocationSaved(false);
-              setCreditBlock(null);
-              setError(null);
-              preflightGeneration.current += 1;
-              setPreflightBusy(false);
-              setPreflight(null);
-            }}
-            className="h-8 min-w-64 rounded-md border bg-background px-2.5 text-xs disabled:opacity-60"
-          >
-            <option value="">
-              {locationsLoading ? "Loading locations…" : "Select a location"}
-            </option>
-            {locations.map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.name}
-              </option>
-            ))}
-          </select>
-        )}
-
         {resource.requiresBlog && (
           <select
             value={blogId}
@@ -711,35 +731,54 @@ export function ShopifyDirectImportPanel({
             ))}
           </select>
         )}
-        <Button
-          size="sm"
-          onClick={() => void (preflight ? startImport() : saveLocation())}
-          disabled={
-            checking ||
-            submitting ||
-            running ||
-            locationsLoading ||
-            // Only products are gated on a location; every other resource has
-            // nothing to pick before it can start.
-            (resource.requiresLocation && !locationId) ||
-            // Posts have no safe default blog, so the import cannot start until
-            // one is chosen.
-            (resource.requiresBlog && !blogId) ||
-            (preflight ? !locationSaved || selectedIds.length === 0 : false)
-          }
-        >
-          {checking || submitting ? (
+        {preflightBusy ? (
+          <Button size="sm" disabled>
             <LoaderIcon className="mr-2 h-3.5 w-3.5 animate-spin" />
-          ) : preflight ? (
+            Checking preflight…
+          </Button>
+        ) : !preflight || preflightStale ? (
+          <Button
+            size="sm"
+            onClick={() => void loadPreflight()}
+            disabled={checking || submitting || running}
+          >
             <PlayIcon className="mr-2 h-3.5 w-3.5" />
-          ) : (
-            <SaveIcon className="mr-2 h-3.5 w-3.5" />
-          )}
-          {actionLabel}
-        </Button>
+            Check preflight
+          </Button>
+        ) : submitting || running ? (
+          <Button size="sm" disabled>
+            <LoaderIcon className="mr-2 h-3.5 w-3.5 animate-spin" />
+            <AnimatedLoadingText
+              text={`Importing ${resource.labelPlural}`}
+              loading={submitting || running}
+            />
+          </Button>
+        ) : canImport ? (
+          <Button
+            size="sm"
+            onClick={() => void startImport()}
+            disabled={checking || submitting || running}
+          >
+            {submitting ? (
+              <LoaderIcon className="mr-2 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <PlayIcon className="mr-2 h-3.5 w-3.5" />
+            )}
+            Import {selectedIds.length} {resource.labelPlural}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            onClick={() => void loadPreflight()}
+            disabled={checking || submitting || running}
+          >
+            <RefreshCwIcon className="mr-2 h-3.5 w-3.5" />
+            Re-check preflight
+          </Button>
+        )}
       </div>
 
-      {checking && (
+      {/* {checking && (
         <span
           aria-live="polite"
           className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
@@ -747,7 +786,7 @@ export function ShopifyDirectImportPanel({
           <LoaderIcon className="h-3 w-3 animate-spin" />
           Checking {resource.labelPlural}…
         </span>
-      )}
+      )} */}
 
       {creditBlock && (
         <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
@@ -772,6 +811,18 @@ export function ShopifyDirectImportPanel({
           <span>{preflight.counts.valid} ready</span>
           <span>{preflight.counts.invalid} blocked</span>
           <span>{selectedIds.length} selected</span>
+          {preflight.shopify && (
+            <span
+              className={
+                preflight.shopify.ready ? "text-emerald-600" : "text-amber-600"
+              }
+              title={shopifyReasons.join("; ")}
+            >
+              {preflight.shopify.ready
+                ? "Shopify ready"
+                : `Shopify not ready: ${shopifyReasons[0] ?? "check connection"}`}
+            </span>
+          )}
         </div>
       )}
 

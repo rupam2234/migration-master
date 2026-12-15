@@ -8,6 +8,7 @@ import { GlobalLoader } from "@/components";
 import { ShopifyDirectImportPanel } from "@/components/shopify-direct-import-panel";
 
 import { CreditPurchaseModal } from "./credit-purchase-modal";
+import { SupportTicketModal } from "./support-ticket-modal";
 import { RESOURCE_CONFIG, ResourceKey } from "@/lib/sharedResources";
 import {
   EXPORT_SLUG_TO_IMPORT,
@@ -31,6 +32,15 @@ export default function ExportResources() {
   const [page, setPage] = useState(0);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [importMode, setImportMode] = useState<"csv" | "direct">("csv");
+  // Support request form. It carries the export id of the run on screen, so
+  // the merchant never has to describe which export went wrong.
+  const [supportOpen, setSupportOpen] = useState(false);
+
+  // Saved blog preference for posts/articles imports, persisted in
+  // migration_connections.destination_credentials.blogId.
+  const [savedBlogId, setSavedBlogId] = useState<string | null>(null);
+  // Saved category → collection mapping for products/categories imports.
+  const [savedCategoryMapping, setSavedCategoryMapping] = useState<Record<string, string>>({});
 
   const records = useExportRecords({
     activeProject,
@@ -67,6 +77,37 @@ export default function ExportResources() {
   });
 
   const ResourceIcon = RESOURCE_CONFIG[resourceKey]?.icon;
+
+  // Load the saved blog preference for posts/articles imports.
+  useEffect(() => {
+    if (!activeProject) return;
+    fetch(
+      `/api/shopify/import-connection?project=${encodeURIComponent(
+        activeProject,
+      )}`,
+    )
+      .then((res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        const credentials =
+          data?.credentials as Record<string, unknown> | null | undefined;
+        setSavedBlogId(
+          typeof credentials?.blogId === "string"
+            ? credentials.blogId
+            : null,
+        );
+        setSavedCategoryMapping(
+          typeof credentials?.categoryMapping === "object"
+            ? (credentials.categoryMapping as Record<string, string>)
+            : {},
+        );
+      })
+      .catch(() => {
+        // Non-fatal: the merchant can still pick a blog on the import panel.
+      });
+  }, [activeProject]);
 
   /**
    * Direct import only exists for resources the connector can write. Every other
@@ -183,6 +224,11 @@ export default function ExportResources() {
     records.ownership.newCount - availableCredits,
   );
   const snapshotReady = records.snapshotReady;
+  // The export id of the run the merchant is looking at. The credit path is
+  // the one the export button uses, so it is checked first; the free path is
+  // the fallback for a run started before credits were involved.
+  const exportJobId = creditExport.pipeline.jobId ?? pipeline.pipeline.jobId;
+  const exportError = creditExport.pipeline.error ?? pipeline.pipeline.error;
   const ctaDisabled =
     pipelineBusy ||
     creditExportBusy ||
@@ -281,10 +327,13 @@ export default function ExportResources() {
                 active={importMode === "direct"}
                 resource={importResource}
                 selectedIds={records.selectedIds}
+                savedBlogId={savedBlogId}
+                savedCategoryMapping={savedCategoryMapping}
               />
             ) : undefined
           }
           directImportActive={supportsDirectImport && importMode === "direct"}
+          onReportIssue={() => setSupportOpen(true)}
         />
       </div>
 
@@ -299,6 +348,18 @@ export default function ExportResources() {
         onPaymentSuccess={async (transactionId) => {
           creditExport.setShowPurchaseModal(false);
           await creditExport.run(transactionId);
+        }}
+      />
+
+      <SupportTicketModal
+        open={supportOpen}
+        onOpenChange={setSupportOpen}
+        context={{
+          exportJobId,
+          project: activeProject,
+          resource: RESOURCE_CONFIG[resourceKey]?.label ?? resourceKey,
+          direction: records.exportDirection,
+          errorMessage: exportError,
         }}
       />
     </div>

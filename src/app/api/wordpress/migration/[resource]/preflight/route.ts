@@ -1,10 +1,14 @@
-import { requireUser } from "@/lib";
+import { pool, requireUser } from "@/lib";
 import { getWordPressSourceConnection } from "@/lib/wordpress-connector";
 import {
   invalidateImportCatalog,
   runResourcePreflight,
 } from "@/lib/import-catalog";
 import { getImportResource } from "@/lib/import-resources";
+import {
+  listShopifyBlogs,
+  listShopifyLocations,
+} from "@/lib/shopify-connector";
 import { NextRequest, NextResponse } from "next/server";
 
 /**
@@ -14,6 +18,12 @@ import { NextRequest, NextResponse } from "next/server";
  * `?refresh=1` is an explicit user action, so the cached catalogue is dropped
  * first — otherwise a check can report results up to an hour old and the UI feels
  * frozen even though it completed.
+ *
+ * The response also carries a `shopify` readiness block for the WordPress →
+ * Shopify direction: whether the destination channel is connected and whether
+ * the resource has what it needs (an active inventory location for products, a
+ * saved blog for posts). The panel uses it to show "ready to import" vs. the
+ * exact reason it is not.
  */
 export async function GET(
   req: NextRequest,
@@ -61,8 +71,13 @@ export async function GET(
   }
 
   try {
+    const summary = await runResourcePreflight(connection, resource.key);
+
+    // Shopify-side readiness for the direct-import direction.
+    const shopify = await getShopifyReadiness(user.id, projectName, resource);
+
     return NextResponse.json(
-      await runResourcePreflight(connection, resource.key),
+      { ...summary, shopify },
       {
         headers: { "Cache-Control": "no-store" },
       },
@@ -78,4 +93,88 @@ export async function GET(
       { status: 502 },
     );
   }
+}
+
+/**
+ * Reports whether the Shopify destination can accept an import of this
+ * resource right now: channel connected + provisioned, an active inventory
+ * location available (products), and a blog saved (posts). Location/blog
+ * counts are only fetched when the channel is connected, so a disconnected
+ * project fails fast instead of timing out on connector calls.
+ */
+async function getShopifyReadiness(
+  userId: string,
+  projectName: string,
+  resource: NonNullable<ReturnType<typeof getImportResource>>,
+) {
+  const rows = await pool.query(
+    `SELECT id, destination_status, destination_credentials
+       FROM migration_connections
+      WHERE project_name = $1 AND user_id = $2
+        AND source_platform = 'WordPress' AND destination_platform = 'Shopify'
+      LIMIT 1`,
+    [projectName, userId],
+  );
+  const project = rows[0];
+  const credentials =
+    project?.destination_credentials &&
+    typeof project.destination_credentials === "object"
+      ? (project.destination_credentials as Record<string, unknown>)
+      : {};
+  const channelSecret =
+    typeof credentials.channelSecret === "string"
+      ? credentials.channelSecret
+      : null;
+  const connected = project?.destination_status === "CONNECTED";
+  const channelProvisioned = Boolean(channelSecret);
+
+  const reasons: string[] = [];
+  if (!connected) reasons.push("Shopify import channel is not connected");
+  if (connected && !channelProvisioned)
+    reasons.push("Channel secret is not provisioned yet");
+
+  let locations = 0;
+  let blogs = 0;
+  let savedLocationOk = false;
+  let savedBlogOk = false;
+
+  if (connected && channelSecret) {
+    if (resource.requiresLocation) {
+      const list = await listShopifyLocations({
+        connectionId: String(project.id),
+        channelSecret,
+      });
+      locations = list.length;
+      const saved =
+        typeof credentials.inventoryLocationId === "string"
+          ? credentials.inventoryLocationId
+          : null;
+      savedLocationOk = Boolean(saved && list.some((l) => l.id === saved));
+      if (locations === 0)
+        reasons.push("No active Shopify inventory location is available");
+    }
+    if (resource.requiresBlog) {
+      const list = await listShopifyBlogs({
+        connectionId: String(project.id),
+        channelSecret,
+      });
+      blogs = list.length;
+      savedBlogOk =
+        typeof credentials.blogId === "string" &&
+        list.some((b) => b.id === credentials.blogId);
+      if (!savedBlogOk)
+        reasons.push("No Shopify blog is selected for posts yet");
+    }
+  }
+
+  return {
+    connected,
+    channelProvisioned,
+    ready: reasons.length === 0,
+    reasons,
+    locations,
+    blogs,
+    savedLocationOk,
+    savedBlogOk,
+  };
 }

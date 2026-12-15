@@ -76,6 +76,7 @@ export function useExportPipeline({
       ),
       processed: 0,
       error: null,
+      jobId: null,
     });
 
     try {
@@ -113,6 +114,7 @@ export function useExportPipeline({
       const jobId = created.id as string;
       setPipeline((prev) => ({
         ...prev,
+        jobId,
         totalBatches: created.totalBatches || prev.totalBatches,
       }));
 
@@ -177,7 +179,10 @@ export function useExportPipeline({
       a.remove();
       window.URL.revokeObjectURL(url);
 
-      setPipeline(IDLE_PIPELINE);
+      // The job id is kept after a successful run too: a merchant often only
+      // realises something is wrong after the file has downloaded, and the
+      // support request needs the id of the run that produced it.
+      setPipeline({ ...IDLE_PIPELINE, jobId });
     } catch (error: any) {
       setPipeline((prev) => ({
         ...prev,

@@ -40,10 +40,15 @@ export function DashboardShell({
   const router = useRouter();
   const pathname = usePathname();
   const params = useParams<{ projects?: string }>();
+  // Fall back to the active project, then to the first known project, so nav
+  // links always carry a project segment. A project-less link like
+  // "/dashboard/wp-to-shopify" is matched by the [projects] route (which
+  // treats "wp-to-shopify" as a project name and redirects to
+  // shopify-to-wp), which made the first click appear to flip back.
   const routeProject =
     typeof params.projects === "string"
       ? decodeURIComponent(params.projects)
-      : activeProject;
+      : activeProject ?? projects[0] ?? null;
   const pathAfterProject = pathname.split("/").filter(Boolean).slice(3); // /dashboard/{project}/... -> segments after the project
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -60,7 +65,7 @@ export function DashboardShell({
       icon: <NavIcons size={15} imagePath="/images/wordpress-logo.png" />,
       link: routeProject
         ? `/dashboard/${encodeURIComponent(routeProject)}/wp-to-shopify`
-        : "/dashboard/wp-to-shopify",
+        : "/dashboard",
       title: "WordPress To Shopify",
     },
     // {

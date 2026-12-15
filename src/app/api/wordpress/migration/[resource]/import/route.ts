@@ -116,29 +116,44 @@ export async function POST(
     );
   }
 
-  // Only products carry stock, so only they are blocked on an active location.
+  // Only products carry stock, so only they need an active location. The UI
+  // no longer asks the merchant to pick one: reuse the saved location if it is
+  // still active, otherwise fall back to the first active one and persist it,
+  // so the choice is made once and reused — not re-asked on every import.
   let locationId: string | null = null;
   if (resource.requiresLocation) {
+    const credentials =
+      destination?.destination_credentials &&
+      typeof destination.destination_credentials === "object"
+        ? (destination.destination_credentials as Record<string, unknown>)
+        : {};
     const saved =
-      typeof destination?.destination_credentials?.inventoryLocationId ===
-      "string"
-        ? destination.destination_credentials.inventoryLocationId
+      typeof credentials.inventoryLocationId === "string"
+        ? credentials.inventoryLocationId
         : null;
     const locations = await listShopifyLocations({
       connectionId: String(destination.id),
       channelSecret,
     });
-    if (!saved || !locations.some((location) => location.id === saved))
+    if (locations.length === 0) {
       return NextResponse.json(
-        {
-          message: saved
-            ? "The selected Shopify inventory location is no longer active"
-            : "Select an active Shopify inventory location before importing",
-          locations,
-        },
+        { message: "No active Shopify inventory location is available" },
         { status: 409 },
       );
-    locationId = saved;
+    }
+    const active =
+      saved && locations.some((location) => location.id === saved)
+        ? saved
+        : locations[0].id;
+    locationId = active;
+    if (active !== saved) {
+      await pool.query(
+        `UPDATE migration_connections
+            SET destination_credentials = $1, updated_at = NOW()
+          WHERE id = $2`,
+        [{ ...credentials, inventoryLocationId: active }, destination.id],
+      );
+    }
   }
 
   try {

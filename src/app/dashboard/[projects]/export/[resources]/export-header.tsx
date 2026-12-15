@@ -21,9 +21,9 @@ export function ExportHeader({
   return (
     <header className="flex items-start justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3.5">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-primary/10 bg-primary/5">
+        {/* <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-primary/10 bg-primary/5">
           {Icon ? <Icon size={20} className="text-primary/70" /> : null}
-        </div>
+        </div> */}
 
         <div className="min-w-0">
           <div className="flex items-center gap-2">
