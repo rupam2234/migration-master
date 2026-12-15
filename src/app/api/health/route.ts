@@ -18,7 +18,7 @@ function hostOf(url: string | undefined): string | null {
 function dnsCheck(host: string | null): Promise<{ ok: boolean; error?: string }> {
   if (!host) return Promise.resolve({ ok: false, error: "no host" });
   return new Promise((resolve) => {
-    dns.lookup(host, (err, address) => {
+    dns.lookup(host, (err) => {
       if (err) resolve({ ok: false, error: err.code });
       else resolve({ ok: true });
     });

@@ -4,13 +4,19 @@ import type { ExportDirection } from "./export-config";
 
 /** Page title block: icon, resource name, direction chips, record counts. */
 export function ExportHeader({
-  icon: Icon,
   resourceLabel,
   direction,
   total,
   selectedCount,
   requiredCredits,
 }: {
+  /**
+   * The resource icon. Deliberately not rendered — the icon block below is
+   * commented out pending a design decision — but kept on the public props so
+   * callers keep passing it and it can be switched back on without touching
+   * them. Destructuring it here would leave the variable unused, which the
+   * lint rule rejects.
+   */
   icon?: React.ComponentType<{ size?: number; className?: string }>;
   resourceLabel: string;
   direction: ExportDirection;

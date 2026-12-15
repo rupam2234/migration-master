@@ -155,7 +155,6 @@ export function ShopifyDirectImportPanel({
   /** Previously saved category → collection mapping, restored on mount. */
   savedCategoryMapping?: Record<string, string>;
 }) {
-  const [blogSaved, setBlogSaved] = useState(false);
   const [preflight, setPreflight] = useState<Preflight | null>(null);
   const [preflightBusy, setPreflightBusy] = useState(false);
   // True once an import has consumed the current preflight, so the button
@@ -343,7 +342,6 @@ export function ShopifyDirectImportPanel({
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.message);
-      setBlogSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save blog");
     } finally {

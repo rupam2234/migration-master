@@ -1,4 +1,4 @@
-import { pool, verifyPassword, hashPassword, getRedisClient } from "@/lib";
+import { pool, hashPassword, getRedisClient } from "@/lib";
 
 interface Props {
   token: string;
