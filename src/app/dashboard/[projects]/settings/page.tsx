@@ -15,6 +15,9 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 interface ConnectionDetails {
   shopDomain: string;
@@ -116,37 +119,39 @@ export default function ProjectSettings() {
   const isPending = status === "PENDING";
 
   return (
-    <div className="max-w-3xl space-y-8">
+    <div className="flex-1 space-y-6">
       {/* Page Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-semibold tracking-tight text-foreground">
-              Project Settings
-            </h1>
-            <SettingsIcon size={16} className="text-muted-foreground" />
+      <div className="border-b border-border pb-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-semibold tracking-tight text-foreground">
+                Project Settings
+              </h1>
+              <SettingsIcon size={16} className="text-muted-foreground" />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              View connection status, resync credentials, or manage this store
+              project.
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            View connection status, resync credentials, or manage this store
-            project.
-          </p>
         </div>
       </div>
 
       {/* Shopify Connection Card */}
-      <div className="rounded-sm border border-gray-200 bg-white p-6 shadow-sm">
-        <div className="flex items-start justify-between border-b border-gray-100 pb-5">
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border p-6 pb-5">
           <div className="flex items-center gap-3">
-            <div className="md:flex hidden h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100">
+            <div className="hidden h-10 w-10 items-center justify-center rounded-lg border border-primary/10 bg-primary/5 text-primary/70 md:flex">
               <Store className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-gray-900">
+              <h2 className="text-base font-semibold text-foreground">
                 Shopify Connection Status
               </h2>
-              <p className="text-xs text-gray-500">
+              <p className="mt-1 text-sm text-muted-foreground">
                 Store Domain:{" "}
-                <span className="font-mono text-gray-700">
+                <span className="font-mono text-foreground/80">
                   {activeProject || "None"}
                 </span>
               </p>
@@ -155,22 +160,22 @@ export default function ProjectSettings() {
 
           {/* Status Badge */}
           {loading ? (
-            <div className="flex items-center gap-1.5 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Checking...
             </div>
           ) : isConnected ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
               Connected
             </span>
           ) : isPending ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 border border-amber-200">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
               <Clock className="h-3.5 w-3.5 text-amber-500" />
               Pending Authorization
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700 border border-red-200">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-700">
               <XCircle className="h-3.5 w-3.5 text-red-500" />
               Disconnected
             </span>
@@ -178,34 +183,38 @@ export default function ProjectSettings() {
         </div>
 
         {error && (
-          <div className="mt-4 rounded-lg bg-red-50 p-3 text-xs text-red-700">
+          <div className="mx-6 mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
           </div>
         )}
 
         {/* Details List */}
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
-          <div className="rounded-lg bg-gray-50 p-3.5 border border-gray-100">
-            <span className="text-gray-400 block font-medium">Shop Domain</span>
-            <span className="mt-1 block font-mono font-semibold text-gray-800 truncate">
+        <div className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
+          <div className="rounded-lg border border-primary/10 bg-muted/40 p-4">
+            <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Shop Domain
+            </span>
+            <span className="mt-1.5 block truncate font-mono text-sm font-semibold text-foreground">
               {activeProject}
             </span>
           </div>
 
-          <div className="rounded-lg bg-gray-50 p-3.5 border border-gray-100">
-            <span className="text-gray-400 block font-medium">API Status</span>
-            <span className="mt-1 flex items-center gap-1 font-medium text-gray-800">
+          <div className="rounded-lg border border-primary/10 bg-muted/40 p-4">
+            <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              API Status
+            </span>
+            <span className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-foreground">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               Active GraphQL & REST Access
             </span>
           </div>
 
           {details?.createdAt && (
-            <div className="rounded-lg bg-gray-50 p-3.5 border border-gray-100">
-              <span className="text-gray-400 block font-medium">
+            <div className="rounded-lg border border-primary/10 bg-muted/40 p-4">
+              <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Connected Since
               </span>
-              <span className="mt-1 block text-gray-700">
+              <span className="mt-1.5 block text-sm text-foreground/80">
                 {new Date(details.createdAt).toLocaleDateString(undefined, {
                   year: "numeric",
                   month: "short",
@@ -218,11 +227,11 @@ export default function ProjectSettings() {
           )}
 
           {details?.updatedAt && (
-            <div className="rounded-lg bg-gray-50 p-3.5 border border-gray-100">
-              <span className="text-gray-400 block font-medium">
+            <div className="rounded-lg border border-primary/10 bg-muted/40 p-4">
+              <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Last Status Check
               </span>
-              <span className="mt-1 block text-gray-700">
+              <span className="mt-1.5 block text-sm text-foreground/80">
                 {new Date(details.updatedAt).toLocaleDateString(undefined, {
                   year: "numeric",
                   month: "short",
@@ -236,146 +245,146 @@ export default function ProjectSettings() {
         </div>
 
         {/* Action Controls */}
-        <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-gray-100 pt-5">
-          <button
+        <div className="flex flex-wrap items-center gap-3 border-t border-border px-6 py-5">
+          <Button
             type="button"
             onClick={handleResync}
             disabled={resyncing || !activeProject}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-emerald-700 disabled:opacity-50"
           >
             {resyncing ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
                 Redirecting to Shopify...
               </>
             ) : (
               <>
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="mr-2 h-3.5 w-3.5" />
                 Resync Connection
               </>
             )}
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={fetchConnectionStatus}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              className={`mr-2 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
             />
             Refresh Status
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Danger Zone: Delete Project Card */}
-      <div className="rounded-sm border border-red-200 bg-red-50/30 p-6 shadow-sm">
-        <div className="flex items-start justify-between">
+      <Card className="border-destructive/30 bg-destructive/[0.03]">
+        <div className="flex flex-wrap items-start justify-between gap-5 p-6">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-600">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-destructive/20 bg-destructive/10 text-destructive">
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-gray-900">
+              <h2 className="text-base font-semibold text-foreground">
                 Delete Project
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-gray-600">
+              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
                 Deleting this project removes the Shopify connection, stored
                 credentials, and recorded export history for{" "}
-                <strong className="font-mono text-gray-900">
+                <strong className="font-mono text-foreground">
                   {activeProject}
                 </strong>
                 . This action cannot be undone.
               </p>
             </div>
           </div>
-        </div>
 
-        <div className="mt-5 border-t border-red-100 pt-4 flex justify-end">
-          <button
+          <Button
             type="button"
+            variant="destructive"
             onClick={() => {
               setConfirmInput("");
               setDeleteError(null);
               setShowDeleteModal(true);
             }}
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-red-700"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="mr-2 h-3.5 w-3.5" />
             Delete Project
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-sm bg-white p-6 shadow-xl border border-gray-100 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-5 rounded-lg border border-border bg-card p-6 shadow-xl">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-semibold text-gray-900">
+                <h3 className="text-base font-semibold text-foreground">
                   Confirm Project Deletion
                 </h3>
-                <p className="text-xs text-gray-500">
+                <p className="mt-0.5 text-sm text-muted-foreground">
                   Store: <span className="font-mono">{activeProject}</span>
                 </p>
               </div>
             </div>
 
-            <p className="text-xs text-gray-600 leading-relaxed">
+            <p className="text-sm leading-relaxed text-muted-foreground">
               Are you sure you want to delete this project? To confirm, type{" "}
-              <span className="font-semibold text-gray-900 underline">
+              <span className="font-semibold text-foreground underline">
                 delete
               </span>{" "}
               below.
             </p>
 
-            <input
+            <Input
               type="text"
               value={confirmInput}
               onChange={(e) => setConfirmInput(e.target.value)}
               placeholder='Type "delete" to confirm'
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs focus:border-red-500 focus:outline-none"
+              aria-label="Type delete to confirm project deletion"
+              className="focus-visible:ring-destructive"
             />
 
             {deleteError && (
-              <p className="text-xs text-red-600 font-medium">{deleteError}</p>
+              <p className="text-sm font-medium text-destructive">
+                {deleteError}
+              </p>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => setShowDeleteModal(false)}
                 disabled={deleting}
-                className="rounded-lg border border-gray-200 px-4 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="destructive"
                 onClick={handleDeleteProject}
                 disabled={
                   confirmInput.trim().toLowerCase() !== "delete" || deleting
                 }
-                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {deleting ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
                     Deleting...
                   </>
                 ) : (
                   <>
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="mr-2 h-3.5 w-3.5" />
                     Delete Permanently
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
