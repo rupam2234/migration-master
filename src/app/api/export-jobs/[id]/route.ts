@@ -18,7 +18,7 @@ export async function GET(
     return NextResponse.json({
       id: job.id,
       item_count: job.total_items,
-      exportedItemCount: job.part_count,
+      exportedItemCount: job.processed_items,
       status: job.status,
       project: job.project,
       direction: job.direction,

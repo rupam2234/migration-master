@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatedLoadingText } from "@/components/animated-loading-text";
+import ToolTip from "@/components/theme/tooltip";
 import type { ImportResourceConfig } from "@/lib/import-resources";
 
 /** One checked record, as trimmed by the preflight route for the browser. */
@@ -796,10 +797,7 @@ export function ShopifyDirectImportPanel({
           </select>
         )}
         {redirectCapable && (
-          <label
-            className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs text-muted-foreground"
-            title="Creates a Shopify redirect from the old WordPress URL to the imported page, so links that already exist keep working."
-          >
+          <label className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs text-muted-foreground">
             <input
               type="checkbox"
               checked={createRedirects}
@@ -811,7 +809,33 @@ export function ShopifyDirectImportPanel({
               }}
               className="h-3.5 w-3.5 accent-emerald-600"
             />
-            Redirect old URLs
+            <ToolTip
+              content={
+                <div className="space-y-2">
+                  <p>
+                    Creates a URL redirect on your Shopify store for each
+                    imported page or post.
+                  </p>
+                  <p>
+                    Example: if the old WordPress page was{" "}
+                    <span className="font-mono">oldsite.com/about</span>,
+                    Shopify creates:
+                  </p>
+                  <p className="font-mono">
+                    yourstore.com/about → yourstore.com/pages/about
+                  </p>
+                  <p>
+                    This does not redirect{" "}
+                    <span className="font-mono">oldsite.com</span> by itself. To
+                    redirect visitors on the old domain, connect that domain to
+                    your Shopify store first.
+                  </p>
+                </div>
+              }
+              trigger={<span>Redirect old URLs</span>}
+              side="bottom"
+              width="340px"
+            />
           </label>
         )}
         {preflightBusy ? (

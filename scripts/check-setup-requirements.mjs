@@ -17,6 +17,8 @@
 
 const { availableResources, requirementsFor, isSetupReady } =
   await import("../src/lib/setup-requirements.ts");
+const { resolveShopifyConnectionReadiness } =
+  await import("../src/lib/shopify-connector.ts");
 
 const failures = [];
 
@@ -62,6 +64,14 @@ function skipped(answers) {
     hasWooCommerce: true,
     resources: [],
   };
+  check(
+    "wp->shopify requires the WordPress Connector plugin",
+    needed(withWoo).includes("wp-plugin"),
+  );
+  check(
+    "wp->shopify requires the Shopify app",
+    needed(withWoo).includes("shopify-app"),
+  );
   check(
     "wp->shopify with Woo, all selected",
     needed(withWoo).includes("woocommerce"),
@@ -166,6 +176,99 @@ function skipped(answers) {
     }),
     "a merchant would otherwise be sent after data the site cannot supply",
   );
+}
+
+// The Shopify destination's persisted CONNECTED flag is not proof that the
+// app is still installed. The live connector session is authoritative.
+{
+  const connectorStatus = (overrides = {}) => ({
+    connectionId: "project-id",
+    shopDomain: "store.myshopify.com",
+    channelStatus: "CONNECTED",
+    readyForImports: true,
+    shopifyTokenState: "ACTIVE",
+    sessionValid: true,
+    session: {
+      isOnline: false,
+      scope: "read_products,write_products",
+      expiresAt: null,
+    },
+    scopesKnown: true,
+    missingScopes: [],
+    requiredScopes: [],
+    serverTimeUtc: new Date().toISOString(),
+    ...overrides,
+  });
+
+  const active = resolveShopifyConnectionReadiness({
+    storedStatus: "CONNECTED",
+    channelProvisioned: true,
+    connectorStatus: connectorStatus(),
+  });
+  check("live active Shopify session is connected", active.connected);
+  check("live active Shopify session is installed", active.appInstalled);
+
+  const missing = resolveShopifyConnectionReadiness({
+    storedStatus: "CONNECTED",
+    channelProvisioned: true,
+    connectorStatus: connectorStatus({
+      readyForImports: false,
+      shopifyTokenState: "MISSING",
+      sessionValid: false,
+      session: null,
+    }),
+  });
+  check(
+    "stale CONNECTED flag with missing app session is not connected",
+    !missing.connected,
+  );
+  check("missing app session is detected", missing.appMissing);
+  check("missing app session is not installed", !missing.appInstalled);
+
+  const expired = resolveShopifyConnectionReadiness({
+    storedStatus: "CONNECTED",
+    channelProvisioned: true,
+    connectorStatus: connectorStatus({
+      readyForImports: false,
+      shopifyTokenState: "EXPIRED",
+      sessionValid: false,
+    }),
+  });
+  check("expired Shopify token is not connected", !expired.connected);
+  check(
+    "expired Shopify token requires reauthorization",
+    expired.reauthorizationRequired,
+  );
+  check(
+    "expired Shopify session still proves app installation",
+    expired.appInstalled,
+  );
+
+  const unavailable = resolveShopifyConnectionReadiness({
+    storedStatus: "CONNECTED",
+    channelProvisioned: true,
+    connectorStatus: null,
+  });
+  check(
+    "connector outage is not reported as connected",
+    !unavailable.connected,
+  );
+  check(
+    "connector outage is reported as unverified",
+    unavailable.verificationFailed,
+  );
+  check(
+    "connector outage is not mistaken for an uninstall",
+    !unavailable.appMissing,
+  );
+
+  const pending = resolveShopifyConnectionReadiness({
+    storedStatus: "PENDING",
+    channelProvisioned: true,
+    connectorStatus: null,
+  });
+  check("pending project is not connected", !pending.connected);
+  check("pending project is not an outage", !pending.verificationFailed);
 }
 
 if (failures.length) {

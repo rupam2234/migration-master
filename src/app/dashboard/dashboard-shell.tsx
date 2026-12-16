@@ -5,19 +5,23 @@ import { useRouter } from "next/navigation";
 import {
   DashboardFooter,
   DashboardNavigation,
-  NavIcons,
   NavItems,
   SelectProject,
+  SelectService,
+  type MigrationService,
 } from "@/components";
 import { useProjectContext } from "@/context";
 import { CreditWallet } from "@/components/credits/credit-wallet";
 import { CreditPurchaseModal } from "@/app/dashboard/[projects]/export/[resources]/credit-purchase-modal";
 import {
   getDashboardProjectPath,
+  getDashboardChildPathFromPathname,
+  isShopifyProject,
   SHOPIFY_TO_WP_PATH,
+  WP_TO_SHOPIFY_PATH,
 } from "@/lib/dashboard-routes";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Coins, Plus } from "lucide-react";
+import { Coins, History, LayoutDashboard, Plus, Settings } from "lucide-react";
 import { usePathname, useParams } from "next/navigation";
 
 export interface DashboardShellProps {
@@ -34,6 +38,8 @@ export function DashboardShell({
   const [drawerClosed, setDrawerClosed] = useState<boolean>(true);
   const { setAllProjects, activeProject, setActiveProject } =
     useProjectContext();
+  const [selectedService, setSelectedService] =
+    useState<MigrationService>(SHOPIFY_TO_WP_PATH);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showCreditPurchase, setShowCreditPurchase] = useState(false);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
@@ -48,46 +54,74 @@ export function DashboardShell({
   const routeProject =
     typeof params.projects === "string"
       ? decodeURIComponent(params.projects)
-      : activeProject ?? projects[0] ?? null;
+      : (activeProject ?? projects[0] ?? null);
   const pathAfterProject = pathname.split("/").filter(Boolean).slice(3); // /dashboard/{project}/... -> segments after the project
+  const currentChildPath = getDashboardChildPathFromPathname(pathname);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (
+      currentChildPath === SHOPIFY_TO_WP_PATH ||
+      currentChildPath === WP_TO_SHOPIFY_PATH
+    ) {
+      setSelectedService(currentChildPath);
+      return;
+    }
+
+    // Settings and export-job pages are service-neutral. Infer the service
+    // from the current project so the two header selectors remain coherent.
+    if (routeProject) {
+      setSelectedService(
+        isShopifyProject(routeProject)
+          ? SHOPIFY_TO_WP_PATH
+          : WP_TO_SHOPIFY_PATH,
+      );
+    }
+  }, [currentChildPath, routeProject]);
+
   const navItems: NavItems[] = [
     {
-      icon: <NavIcons size={15} imagePath="/images/shopify-logo.png" />,
+      icon: <LayoutDashboard className="h-4 w-4" />,
       link: routeProject
-        ? getDashboardProjectPath(routeProject, SHOPIFY_TO_WP_PATH)
+        ? getDashboardProjectPath(routeProject, selectedService)
         : "/dashboard",
-      title: "Shopify To WordPress",
+      title: "Dashboard",
     },
     {
-      icon: <NavIcons size={15} imagePath="/images/wordpress-logo.png" />,
+      icon: <History className="h-4 w-4" />,
       link: routeProject
-        ? `/dashboard/${encodeURIComponent(routeProject)}/wp-to-shopify`
-        : "/dashboard",
-      title: "WordPress To Shopify",
+        ? `/dashboard/${encodeURIComponent(routeProject)}/export-jobs`
+        : "/dashboard/export-jobs",
+      title: "Export Jobs",
     },
-    // {
-    //   icon: <ArrowRightLeft size={ICON_SIZE} />,
-    //   link: activeProject
-    //     ? `/dashboard/${activeProject}/wp-to-wp`
-    //     : "/dashboard/wp-to-wp",
-    //   title: "WordPress To WordPress",
-    // },
+    {
+      icon: <Settings className="h-4 w-4" />,
+      link: routeProject
+        ? `/dashboard/${encodeURIComponent(routeProject)}/settings`
+        : "/dashboard/settings",
+      title: "Settings",
+    },
   ];
 
   const sidebarWidth = drawerClosed ? "w-16" : "w-16 md:w-72";
 
-  const profileNav: { title: string; link?: string; onClick?: () => void }[] = [
+  const profileNav: {
+    title: string;
+    link?: string;
+    onClick?: () => void;
+    mobileOnly?: boolean;
+  }[] = [
     {
       title: "Export Jobs",
+      mobileOnly: true,
       link: routeProject
         ? `/dashboard/${encodeURIComponent(routeProject)}/export-jobs`
         : "/dashboard/export-jobs",
     },
     {
       title: "Settings",
+      mobileOnly: true,
       link: routeProject
         ? `/dashboard/${encodeURIComponent(routeProject)}/settings`
         : "/dashboard/settings",
@@ -177,46 +211,63 @@ export function DashboardShell({
             setDrawerClosed(true);
           }
         }}
-        className={`${sidebarWidth} space-y-14 flex flex-col justify-between border-r border-primary/10 p-5 transition-all duration-200`}
+        className={`${sidebarWidth} flex flex-col justify-between border-r border-primary/10 py-5 transition-all duration-200 ${
+          drawerClosed ? "px-3" : "px-5"
+        }`}
       >
-        <div className="flex flex-col gap-8">
+        <div
+          className={`flex flex-col gap-8 ${
+            drawerClosed ? "items-center" : "items-stretch"
+          }`}
+        >
+          <Link
+            href="/dashboard"
+            className={`flex h-10 items-center overflow-hidden rounded-md text-primary ${
+              drawerClosed ? "w-10 justify-center" : "w-full gap-2.5 px-1"
+            }`}
+            aria-label="Migration Master dashboard"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
+              MM
+            </span>
+            <span
+              className={`overflow-hidden whitespace-nowrap text-sm font-semibold transition-all duration-200 ${
+                drawerClosed ? "w-0 opacity-0" : "w-auto opacity-100"
+              }`}
+            >
+              Migration Master
+            </span>
+          </Link>
           <DashboardNavigation navItems={navItems} collapsed={drawerClosed} />
         </div>
         <DashboardFooter collapsed={drawerClosed} />
       </div>
-      <div className="w-full overflow-y-auto">
-        <div className="flex h-16 w-full items-center justify-between gap-4 border-b border-primary/10 px-3">
-          <nav className="flex min-w-0 items-center gap-1 text-sm text-primary/60">
-            <SelectProject />
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-16 w-full flex-wrap items-center justify-between gap-2 border-b border-primary/10 px-3 py-2 sm:gap-3 sm:px-4">
+          <nav className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-primary/60 sm:gap-2">
+            <div className="min-w-0 max-w-[46%] sm:max-w-none">
+              <SelectService
+                value={selectedService}
+                onChange={setSelectedService}
+              />
+            </div>
+            <span className="hidden text-primary/25 sm:inline">/</span>
+            <div className="min-w-0 max-w-[46%] sm:max-w-none">
+              <SelectProject servicePath={selectedService} />
+            </div>
 
-            {routeProject ? (
-              <>
-                {pathAfterProject.map((segment, index) => (
-                  <span
-                    key={segment}
-                    className="flex min-w-0 items-center gap-1"
-                  >
-                    <span className="text-primary/30">/</span>
-                    <span className="truncate lowercase">
-                      {segment.replaceAll("-", " ")}
-                    </span>
-                    {index === pathAfterProject.length - 1 && (
-                      <Link
-                        href="/dashboard"
-                        className="ml-2 shrink-0 text-xs hover:underline"
-                      >
-                        All projects
-                      </Link>
-                    )}
-                  </span>
-                ))}
-              </>
-            ) : (
-              <span className="truncate">Dashboard</span>
+            {routeProject && pathAfterProject.length > 0 && (
+              <span className="hidden min-w-0 truncate text-primary/50 lg:inline">
+                /{" "}
+                {pathAfterProject[pathAfterProject.length - 1].replaceAll(
+                  "-",
+                  " ",
+                )}
+              </span>
             )}
           </nav>
 
-          {/* Right side: add button, profile icon, user name */}
+          {/* Right side: credits and profile */}
           <div className="flex items-center gap-3 sm:gap-4">
             <div className="hidden sm:block">
               <CreditWallet
@@ -267,7 +318,9 @@ export function DashboardShell({
                         <Link
                           key={item.title}
                           href={item.link !== undefined ? item.link : ""}
-                          className="block px-4 py-2 text-sm text-primary/80 hover:bg-primary/10"
+                          className={`block px-4 py-2 text-sm text-primary/80 hover:bg-primary/10 ${
+                            item.mobileOnly ? "md:hidden" : ""
+                          }`}
                           onClick={item.onClick}
                         >
                           {item.title}

@@ -2,6 +2,7 @@ import {
   getShopifyConnectorStatus,
   getShopifyConnectorUrl,
   pool,
+  resolveShopifyConnectionReadiness,
   requireUser,
 } from "@/lib";
 import { NextRequest, NextResponse } from "next/server";
@@ -26,10 +27,14 @@ export async function GET(req: NextRequest) {
           id,
           project_name,
           source_platform,
+          source_address,
+          source_status,
           destination_platform,
           destination_address,
           destination_status,
-          destination_credentials
+          destination_credentials,
+          created_at,
+          updated_at
         FROM migration_connections
         WHERE project_name = $1
           AND user_id = $2
@@ -48,7 +53,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const connected = project.destination_status === "CONNECTED";
+    let storedConnected = project.destination_status === "CONNECTED";
 
     // Diagnostics only (never a secret value): lets the dashboard tell
     // "waiting for merchant approval" apart from "channel not provisioned".
@@ -59,25 +64,13 @@ export async function GET(req: NextRequest) {
         : null;
     const channelProvisioned = Boolean(credentials?.channelSecret);
 
-    // Values are embedded verbatim: the Shopify connector validates
-    // shop === destination_address and connectionId === migration_connections.id
-    // before starting OAuth.
-    let connectUrl: string | null = null;
-
-    if (!connected && project.id && project.destination_address) {
-      const url = new URL("/auth/start", getShopifyConnectorUrl());
-      url.searchParams.set("shop", project.destination_address);
-      url.searchParams.set("connectionId", project.id);
-      connectUrl = url.toString();
-    }
-
     const channelSecret =
       typeof credentials?.channelSecret === "string"
         ? credentials.channelSecret
         : null;
 
     let connectorStatus = null;
-    if (connected && channelSecret) {
+    if (storedConnected && channelSecret) {
       try {
         connectorStatus = await getShopifyConnectorStatus({
           connectionId: String(project.id),
@@ -86,6 +79,57 @@ export async function GET(req: NextRequest) {
       } catch (error) {
         console.error("Failed to verify Shopify connector status:", error);
       }
+    }
+
+    // The persisted destination_status records that OAuth completed at some
+    // point; it does not prove that the Shopify app is still installed. The
+    // uninstall webhook removes the connector session but deliberately does
+    // not mutate the SaaS-owned project row, so reconcile that stale flag
+    // against the live connector session here.
+    const readiness = resolveShopifyConnectionReadiness({
+      storedStatus: project.destination_status,
+      channelProvisioned,
+      connectorStatus,
+    });
+
+    if (readiness.appMissing) {
+      await pool.query(
+        `
+          UPDATE migration_connections
+          SET destination_status = 'PENDING',
+              updated_at = NOW()
+          WHERE id = $1
+            AND user_id = $2
+            AND destination_status = 'CONNECTED'
+        `,
+        [project.id, user.id],
+      );
+      storedConnected = false;
+    }
+
+    const connected = readiness.connected;
+    const verificationFailed = readiness.verificationFailed;
+
+    // Values are embedded verbatim: the Shopify connector validates
+    // shop === destination_address and connectionId === migration_connections.id
+    // before starting OAuth.
+    let connectUrl: string | null = null;
+
+    if (
+      !connected &&
+      !verificationFailed &&
+      channelProvisioned &&
+      project.id &&
+      project.destination_address
+    ) {
+      const url = new URL("/auth/start", getShopifyConnectorUrl());
+      url.searchParams.set("shop", project.destination_address);
+      url.searchParams.set("connectionId", project.id);
+      // A project whose stored state was CONNECTED still needs the explicit
+      // re-authorisation path after an uninstall, expiry, or temporary session
+      // loss. The connector only accepts PENDING projects on a normal connect.
+      if (storedConnected) url.searchParams.set("reauthorize", "1");
+      connectUrl = url.toString();
     }
 
     // A store that authorised the app before a scope was added still holds the
@@ -99,6 +143,19 @@ export async function GET(req: NextRequest) {
     const missingScopes = connectorStatus?.missingScopes ?? null;
     const scopesKnown = connectorStatus?.scopesKnown === true;
     let reconnectUrl: string | null = null;
+    let resyncUrl: string | null = null;
+
+    // A connected destination can still be explicitly re-authorized from
+    // project settings (for example after rotating credentials). The normal
+    // connector entry point rejects an already-connected project unless the
+    // explicit reauthorize flag is present.
+    if (connected && project.id && project.destination_address) {
+      const url = new URL("/auth/start", getShopifyConnectorUrl());
+      url.searchParams.set("shop", project.destination_address);
+      url.searchParams.set("connectionId", project.id);
+      url.searchParams.set("reauthorize", "1");
+      resyncUrl = url.toString();
+    }
 
     if (
       connected &&
@@ -117,13 +174,26 @@ export async function GET(req: NextRequest) {
       id: project.id,
       projectName: project.project_name,
       shopDomain: project.destination_address,
-      status: project.destination_status,
+      sourceAddress: project.source_address,
+      sourceStatus: project.source_status,
+      createdAt: project.created_at,
+      updatedAt: project.updated_at,
+      status: connected
+        ? "CONNECTED"
+        : readiness.verificationFailed
+          ? "UNVERIFIED"
+          : "PENDING",
       connected,
+      /** Whether the live connector confirmed a usable Shopify app session. */
+      appInstalled: readiness.appInstalled,
+      reauthorizationRequired: readiness.reauthorizationRequired,
+      verificationFailed,
       channelProvisioned,
       connectorUrl: getShopifyConnectorUrl(),
       connectorStatus,
       connectUrl,
       reconnectUrl,
+      resyncUrl,
       missingScopes,
       scopesKnown,
       ...(connected

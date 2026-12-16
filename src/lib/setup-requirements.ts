@@ -14,8 +14,8 @@ import {
  *    file, which the merchant imports into WordPress through WordPress's own
  *    importer. A plugin would be dead weight here — and asking for one is the
  *    kind of thing that makes a migration feel like a chore.
- *  - **WordPress -> Shopify** needs the WordPress plugin to *read* the source and
- *    the Shopify app to *write* the destination. WooCommerce is a further step,
+ *  - **WordPress -> Shopify** needs the WordPress Connector plugin to *read*
+ *    the source and the Shopify app to *write* the destination. WooCommerce is a further step,
  *    and only for the resources that live in the store rather than in WordPress.
  *
  * Both facts already exist in the codebase — `MMC_RESOURCES` and `WOO_RESOURCES`
@@ -101,21 +101,21 @@ export function requirementsFor(answers: SetupAnswers): SetupRequirement[] {
     {
       id: "shopify-app",
       kind: "shopify-app",
-      label: "Connect your Shopify store",
+      label: "Connect the Migration Master Shopify app",
       detail:
         direction === "shopify_to_wp"
-          ? "Authorise Migration Master to read your store."
-          : "Authorise Migration Master to write into your store.",
+          ? "Authorise Migration Master to read your Shopify store."
+          : "Authorise Migration Master to write into your Shopify destination.",
       needed: true,
     },
     {
       id: "wp-plugin",
       kind: "wp-plugin",
-      label: "Install the Migration Master plugin",
+      label: "Install the Migration Master Connector plugin",
       detail:
         direction === "shopify_to_wp"
           ? "Not needed — you get a WXR file you import in WordPress yourself."
-          : "Gives us authenticated, read-only access to your site.",
+          : "Gives Migration Master authenticated, read-only access to your WordPress source.",
       needed: direction === "wp_to_shopify",
     },
     {

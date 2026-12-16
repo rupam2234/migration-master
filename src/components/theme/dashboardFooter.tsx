@@ -24,15 +24,23 @@ export function DashboardFooter({ collapsed }: { collapsed: boolean }) {
   ];
 
   return (
-    <div className="flex flex-col items-start justify-end gap-5">
+    <div
+      className={`flex flex-col justify-end gap-1 ${
+        collapsed ? "items-center" : "items-start"
+      }`}
+    >
       {items &&
         items.map((item, index) => {
           return (
             <div
               key={index}
-              className="flex items-center justify-start gap-2 text-sm text-primary/60 whitespace-nowrap"
+              className={`flex items-center text-sm whitespace-nowrap text-primary/60 ${
+                collapsed
+                  ? "h-10 w-10 justify-center"
+                  : "h-10 justify-start gap-2"
+              }`}
             >
-              <span className="shrink-0 flex hover:cursor-pointer items-center justify-center text-[18px]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center text-[18px]">
                 {item.icon}
               </span>
               <span

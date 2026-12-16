@@ -1,9 +1,9 @@
 import {
   buildWordPressConnectorCredentials,
   generateWordPressConnectorToken,
-  getCurrentUser,
   isWordPressToShopifyFlow,
   pool,
+  requireUser,
   WXRConfig,
 } from "@/lib";
 import { generateChannelSecret } from "@/lib/channel-secret";
@@ -85,26 +85,30 @@ export interface MigrationProjectProps {
   source_credentials?: Record<string, unknown> | null;
   destination_credentials?: Record<string, unknown> | null;
   settings?: Record<string, unknown> | null;
+  /**
+   * Explicitly issue a fresh WordPress connector token and reset the source to
+   * PENDING_CONNECTOR. Ordinary re-saves preserve the existing token/status so
+   * they cannot unexpectedly invalidate an installed plugin.
+   */
+  restart_connector?: boolean;
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
   const origin =
     req.headers.get("origin") ?? process.env.NEXT_PUBLIC_APP_URL ?? "";
 
-  const user = await getCurrentUser();
+  const { user, error } = await requireUser();
+  if (error) return error;
 
-  if (!user) {
-    return NextResponse.json({ message: "Unauthorized" }, { status: 400 });
-  }
-
-  if (body?.project_name) {
-    return createMigrationProject(
-      body as MigrationProjectProps,
-      user.id,
-      origin,
+  if (!body?.project_name) {
+    return NextResponse.json(
+      { message: "project_name is required" },
+      { status: 400 },
     );
   }
+
+  return createMigrationProject(body as MigrationProjectProps, user.id, origin);
 }
 
 async function createMigrationProject(
@@ -123,19 +127,24 @@ async function createMigrationProject(
     source_credentials = null,
     destination_credentials = null,
     settings = null,
+    restart_connector = false,
   } = payload;
 
-  if (
-    !project_name?.trim() ||
-    !source_platform?.trim() ||
-    !destination_platform?.trim() ||
-    !source_address?.trim() ||
-    !destination_address?.trim()
-  ) {
+  const missingFields = [
+    ["project_name", project_name],
+    ["source_platform", source_platform],
+    ["destination_platform", destination_platform],
+    ["source_address", source_address],
+    ["destination_address", destination_address],
+  ]
+    .filter(([, value]) => !value?.trim())
+    .map(([name]) => name);
+
+  if (missingFields.length > 0) {
     return NextResponse.json(
       {
-        message:
-          "project_name, source_platform, destination_platform, source_address, and destination_address are required",
+        message: `Missing required project field${missingFields.length === 1 ? "" : "s"}: ${missingFields.join(", ")}`,
+        missingFields,
       },
       { status: 400 },
     );
@@ -146,24 +155,55 @@ async function createMigrationProject(
     destination_platform,
   );
 
-  const connectorToken = isWordPressSourceProject
-    ? generateWordPressConnectorToken()
-    : null;
-
-  const connectorCredentials = connectorToken
-    ? {
-        ...(source_credentials ?? {}),
-        ...buildWordPressConnectorCredentials(connectorToken),
-        connectorToken,
-      }
-    : source_credentials;
-
-  const effectiveSourceStatus =
-    isWordPressSourceProject && source_status === "PENDING"
-      ? "PENDING_CONNECTOR"
-      : source_status;
+  let connectorToken: string | null = null;
+  let connectorCredentials: Record<string, unknown> | null = source_credentials;
+  let effectiveSourceStatus = source_status;
 
   try {
+    const existingRows = await pool.query(
+      `
+        SELECT source_status, source_credentials,
+               destination_status, destination_credentials
+        FROM migration_connections
+        WHERE user_id = $1 AND project_name = $2
+        LIMIT 1
+      `,
+      [userId, project_name.trim()],
+    );
+    const existing = existingRows?.[0];
+
+    if (isWordPressSourceProject) {
+      const storedSourceCredentials =
+        existing?.source_credentials &&
+        typeof existing.source_credentials === "object"
+          ? (existing.source_credentials as Record<string, unknown>)
+          : {};
+      const storedConnectorToken =
+        typeof storedSourceCredentials.connectorToken === "string"
+          ? storedSourceCredentials.connectorToken
+          : null;
+
+      if (restart_connector || !existing || !storedConnectorToken) {
+        connectorToken = generateWordPressConnectorToken();
+        connectorCredentials = {
+          ...(source_credentials ?? {}),
+          ...buildWordPressConnectorCredentials(connectorToken),
+          connectorToken,
+        };
+        effectiveSourceStatus =
+          source_status === "PENDING" ? "PENDING_CONNECTOR" : source_status;
+      } else {
+        // An ordinary re-save must not invalidate the token held by an
+        // already-installed plugin. Keep the live source status and credentials.
+        connectorToken = storedConnectorToken;
+        connectorCredentials = {
+          ...storedSourceCredentials,
+          ...(source_credentials ?? {}),
+        };
+        effectiveSourceStatus = existing.source_status ?? source_status;
+      }
+    }
+
     // Reverse-channel credential stewarding (see header docs):
     // merge any caller-provided destination credentials over the stored
     // ones, minting a channelSecret when none exists yet.
@@ -171,18 +211,6 @@ async function createMigrationProject(
     let effectiveDestinationStatus = destination_status;
 
     if (destination_platform?.trim().toLowerCase() === "shopify") {
-      const existingRows = await pool.query(
-        `
-                SELECT destination_status, destination_credentials
-                FROM migration_connections
-                WHERE user_id = $1 AND project_name = $2
-                LIMIT 1
-            `,
-        [userId, project_name.trim()],
-      );
-
-      const existing = existingRows?.[0];
-
       if (
         effectiveDestinationStatus === "PENDING" &&
         existing?.destination_status === "CONNECTED"

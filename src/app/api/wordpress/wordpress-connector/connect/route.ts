@@ -59,8 +59,8 @@ export async function POST(req: NextRequest) {
       ...(project.source_credentials ?? {}),
       connectorToken: token, // plaintext, used to authenticate against the plugin's own REST routes
       connectorTokenHash: tokenHash,
-      // connectorState: "CONNECTED",
-      // connectedAt: new Date().toISOString(),
+      connectorState: "CONNECTED",
+      connectedAt: new Date().toISOString(),
       siteUrl,
       siteName: body?.site_name?.trim() || null,
       restUrl: normalizeMaybeUrl(body?.rest_url),

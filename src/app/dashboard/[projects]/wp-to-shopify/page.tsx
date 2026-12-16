@@ -104,20 +104,18 @@ const WORDPRESS_RESOURCE_CONFIG: Record<WordPressResource, WordPressService> = {
 };
 
 type ConnectionStatusTag =
-  "Checking..." | "Connected" | "Pending" | "Not Connected";
+  "Checking..." | "Connected" | "Pending" | "Unverified" | "Not Connected";
 
 const CONNECTION_STATUS_STYLES: Record<ConnectionStatusTag, string> = {
   "Checking...": "text-primary/60",
   Connected: "text-green-400",
   Pending: "text-amber-400",
+  Unverified: "text-amber-400",
   "Not Connected": "text-red-400",
 };
 
-// Connection probes are cached briefly so revisiting the page or switching
-// services doesn't re-hit the status APIs on every mount; a forced check
-// (refresh button / window focus) bypasses the cache.
-const WP_STATUS_TTL = 30 * 1000;
-const SHOPIFY_CONNECTION_TTL = 30 * 1000;
+// Connector status is read live. A cached pre-connection response would make
+// the panel keep showing "Not Connected" after the plugin had connected.
 
 interface ShopifyImportConnection {
   id: string | null;
@@ -125,6 +123,8 @@ interface ShopifyImportConnection {
   shopDomain: string | null;
   status: string | null;
   connected: boolean;
+  appInstalled?: boolean;
+  verificationFailed?: boolean;
   channelProvisioned?: boolean;
   connectUrl: string | null;
   /**
@@ -171,110 +171,85 @@ export default function WpToShopifyDashboard() {
 
   useEffect(() => {
     cleanExpiredCache({ prefix: "wp-cache:", session_Storage: true });
-  }, []);
 
-  const checkWordPressConnection = useCallback(
-    async (force = false) => {
-      if (!activeProject || !isSuitableProject) return;
+    // Remove the legacy WordPress connector-status cache. Older bundles
+    // cached a pre-connection response here, which made the source chip remain
+    // "Not Connected" even after the plugin had connected.
+    if (activeProject) {
+      sessionStorage.removeItem(`wp-cache:conn-wp-status:${activeProject}`);
+    }
+  }, [activeProject]);
 
-      setWpChecking(true);
+  const checkWordPressConnection = useCallback(async () => {
+    if (!activeProject || !isSuitableProject) return;
 
-      try {
-        // Short-lived cache so toggling between services / revisiting the page
-        // doesn't re-hit the status API on every mount. `force` bypasses it.
-        const { response: data } = await cachedData<
-          { source_status?: boolean },
-          [string]
-        >({
-          key: `wp-cache:conn-wp-status:${activeProject}`,
-          fn: async () => {
-            const res = await fetch(
-              "/api/wordpress/wordpress-connector/status",
-              {
-                headers: {
-                  "x-site": activeProject,
-                  "Content-Type": "Application/json",
-                },
-              },
-            );
+    setWpChecking(true);
 
-            if (!res.ok) {
-              throw new Error("Failed to verify WordPress connection");
-            }
+    try {
+      const res = await fetch("/api/wordpress/wordpress-connector/status", {
+        cache: "no-store",
+        headers: {
+          "x-site": activeProject,
+          "Content-Type": "Application/json",
+        },
+      });
 
-            return res.json() as Promise<{ source_status?: boolean }>;
-          },
-          args: [activeProject],
-          session_Storage: true,
-          ttl: WP_STATUS_TTL,
-          useCache: !force,
-        });
-
-        setWpStatus(
-          data.source_status === true ? "Connected" : "Not Connected",
-        );
-      } catch (error) {
-        console.error("WordPress connection check failed:", error);
-        setWpStatus("Not Connected");
-      } finally {
-        setWpChecking(false);
+      if (!res.ok) {
+        throw new Error("Failed to verify WordPress connection");
       }
-    },
-    [activeProject, isSuitableProject],
-  );
 
-  const checkShopifyConnection = useCallback(
-    async (force = false) => {
-      if (!activeProject || !isSuitableProject) return;
+      const data = (await res.json()) as { source_status?: boolean };
+      setWpStatus(data.source_status === true ? "Connected" : "Not Connected");
+    } catch (error) {
+      console.error("WordPress connection check failed:", error);
+      setWpStatus("Not Connected");
+    } finally {
+      setWpChecking(false);
+    }
+  }, [activeProject, isSuitableProject]);
 
-      setShopifyChecking(true);
+  const checkShopifyConnection = useCallback(async () => {
+    if (!activeProject || !isSuitableProject) return;
 
-      try {
-        const { response: data } = await cachedData<
-          ShopifyImportConnection,
-          [string]
-        >({
-          key: `wp-cache:conn-shopify:${activeProject}`,
-          fn: async () => {
-            const res = await fetch(
-              `/api/shopify/import-connection?project=${encodeURIComponent(
-                activeProject,
-              )}`,
-            );
+    setShopifyChecking(true);
 
-            if (!res.ok) {
-              throw new Error("Failed to load the Shopify destination");
-            }
+    try {
+      // This state controls whether the merchant is told to install the
+      // Shopify app. Never cache it: an uninstall must not leave a stale
+      // "Connected" result in session storage after a reload.
+      const res = await fetch(
+        `/api/shopify/import-connection?project=${encodeURIComponent(
+          activeProject,
+        )}`,
+        { cache: "no-store" },
+      );
 
-            return res.json() as Promise<ShopifyImportConnection>;
-          },
-          args: [activeProject],
-          session_Storage: true,
-          ttl: SHOPIFY_CONNECTION_TTL,
-          useCache: !force,
-        });
-
-        setShopifyConnection(data);
-
-        let nextStatus: ConnectionStatusTag = "Not Connected";
-
-        if (data.connected) {
-          nextStatus = "Connected";
-        } else if (data.status === "PENDING") {
-          nextStatus = "Pending";
-        }
-
-        setShopifyStatus(nextStatus);
-      } catch (error) {
-        console.error("Shopify connection check failed:", error);
-        setShopifyConnection(null);
-        setShopifyStatus("Not Connected");
-      } finally {
-        setShopifyChecking(false);
+      if (!res.ok) {
+        throw new Error("Failed to load the Shopify destination");
       }
-    },
-    [activeProject, isSuitableProject],
-  );
+
+      const data = (await res.json()) as ShopifyImportConnection;
+      setShopifyConnection(data);
+
+      let nextStatus: ConnectionStatusTag = "Not Connected";
+
+      if (data.connected) {
+        nextStatus = "Connected";
+      } else if (data.status === "UNVERIFIED") {
+        nextStatus = "Unverified";
+      } else if (data.status === "PENDING") {
+        nextStatus = "Pending";
+      }
+
+      setShopifyStatus(nextStatus);
+    } catch (error) {
+      console.error("Shopify connection check failed:", error);
+      setShopifyConnection(null);
+      setShopifyStatus("Not Connected");
+    } finally {
+      setShopifyChecking(false);
+    }
+  }, [activeProject, isSuitableProject]);
 
   useEffect(() => {
     checkWordPressConnection();
@@ -291,7 +266,7 @@ export default function WpToShopifyDashboard() {
       return;
     }
 
-    const pollFresh = () => checkShopifyConnection(true);
+    const pollFresh = () => checkShopifyConnection();
 
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -424,7 +399,7 @@ export default function WpToShopifyDashboard() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!wpChecking) checkWordPressConnection(true);
+                  if (!wpChecking) checkWordPressConnection();
                 }}
                 disabled={wpChecking}
                 title="Re-check WordPress connection"
@@ -453,7 +428,9 @@ export default function WpToShopifyDashboard() {
                     title="Approve app access on Shopify"
                     className="inline-flex items-center gap-1 rounded-md border border-primary/15 bg-primary/5 px-2 py-0.5 text-[11px] font-medium leading-5 text-primary transition-colors hover:bg-primary/10"
                   >
-                    Connect
+                    {shopifyConnection?.appInstalled === false
+                      ? "Install"
+                      : "Reconnect"}
                     <ExternalLinkIcon size={11} />
                   </a>
                 )}
@@ -477,7 +454,7 @@ export default function WpToShopifyDashboard() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!shopifyChecking) checkShopifyConnection(true);
+                    if (!shopifyChecking) checkShopifyConnection();
                   }}
                   disabled={shopifyChecking}
                   title="Re-check Shopify connection"
@@ -499,7 +476,17 @@ export default function WpToShopifyDashboard() {
           <Loader2Icon size={11} className="animate-spin" />
           {shopifyConnection?.channelProvisioned === false
             ? "Channel provisioning missing on Migration Master side — re-save the project to backfill."
-            : "Waiting on Shopify approval — this panel refreshes automatically once you approve."}
+            : shopifyConnection?.appInstalled === false
+              ? "The Shopify app is not installed for this store — install and approve it to continue."
+              : "Waiting on Shopify approval — this panel refreshes automatically once you approve."}
+        </p>
+      )}
+
+      {shopifyStatus === "Unverified" && (
+        <p className="-mt-1 mb-2 flex items-center gap-1.5 text-[11px] font-medium text-amber-700">
+          <TriangleAlertIcon size={11} className="shrink-0" />
+          The Shopify connector could not verify the app installation. Re-check
+          the connection before starting an import.
         </p>
       )}
 

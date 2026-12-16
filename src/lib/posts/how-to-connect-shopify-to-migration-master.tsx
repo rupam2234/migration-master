@@ -46,9 +46,9 @@ const steps: StepTypes[] = [
         </p>
         <p className="mt-4">
           A quick note before you continue: Shopify handles authentication
-          securely, and connecting does require installing a small plugin (this
-          happens automatically). Once your migration is complete, you can
-          remove the app from your store instantly.
+          securely, and connecting does require installing the Migration Master
+          Shopify app (this happens automatically). Once your migration is
+          complete, you can remove the app from your store instantly.
         </p>
         <p className="mt-4">
           This redirects you to Shopify itself to complete the connection — your

@@ -16,31 +16,63 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify ownership
-    const connectionCheck = await pool.query(
-      `SELECT id FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
+    // Verify ownership. Shopify-to-WordPress projects use the legacy
+    // shopify_connections table, while WordPress-to-Shopify projects use
+    // migration_connections and may not have a legacy Shopify row at all.
+    const legacyConnection = await pool.query(
+      `SELECT id, shop_domain FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
+      [shopDomain, user.id],
+    );
+    const reverseConnection = await pool.query(
+      `SELECT id, destination_address
+         FROM migration_connections
+        WHERE project_name = $1
+          AND user_id = $2
+          AND source_platform = 'WordPress'
+          AND destination_platform = 'Shopify'
+        LIMIT 1`,
       [shopDomain, user.id],
     );
 
-    if (!connectionCheck || connectionCheck.length === 0) {
+    if (
+      (!legacyConnection || legacyConnection.length === 0) &&
+      (!reverseConnection || reverseConnection.length === 0)
+    ) {
       return NextResponse.json(
         { message: "Project connection not found or unauthorized" },
         { status: 404 },
       );
     }
 
-    // Delete project data safely. Pipeline batches and parts cascade.
+    // Delete project data safely. Pipeline batches and parts cascade. Billing
+    // ownership is retained after job cleanup by design (its job FK is set to
+    // NULL), but deleting an entire project must also remove its ownership
+    // records so re-created projects do not inherit old billing facts.
+    await pool.query(
+      `DELETE FROM exported_item_ownership WHERE project = $1 AND user_id = $2`,
+      [shopDomain, user.id],
+    );
     await pool.query(
       `DELETE FROM export_pipeline_jobs WHERE project = $1 AND user_id = $2`,
       [shopDomain, user.id],
     );
-    await pool.query(`DELETE FROM shopify."Session" WHERE shop = $1`, [
-      shopDomain,
-    ]);
-    await pool.query(
-      `DELETE FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
-      [shopDomain, user.id],
-    );
+
+    if (legacyConnection?.length) {
+      await pool.query(`DELETE FROM shopify."Session" WHERE shop = $1`, [
+        shopDomain,
+      ]);
+      await pool.query(
+        `DELETE FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
+        [shopDomain, user.id],
+      );
+    }
+
+    if (reverseConnection?.length) {
+      await pool.query(
+        `DELETE FROM migration_connections WHERE id = $1 AND user_id = $2`,
+        [reverseConnection[0].id, user.id],
+      );
+    }
 
     revalidateTag("user-projects");
 
