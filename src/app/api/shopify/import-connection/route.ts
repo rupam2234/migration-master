@@ -27,10 +27,14 @@ export async function GET(req: NextRequest) {
           id,
           project_name,
           source_platform,
+          source_address,
+          source_status,
           destination_platform,
           destination_address,
           destination_status,
-          destination_credentials
+          destination_credentials,
+          created_at,
+          updated_at
         FROM migration_connections
         WHERE project_name = $1
           AND user_id = $2
@@ -139,6 +143,19 @@ export async function GET(req: NextRequest) {
     const missingScopes = connectorStatus?.missingScopes ?? null;
     const scopesKnown = connectorStatus?.scopesKnown === true;
     let reconnectUrl: string | null = null;
+    let resyncUrl: string | null = null;
+
+    // A connected destination can still be explicitly re-authorized from
+    // project settings (for example after rotating credentials). The normal
+    // connector entry point rejects an already-connected project unless the
+    // explicit reauthorize flag is present.
+    if (connected && project.id && project.destination_address) {
+      const url = new URL("/auth/start", getShopifyConnectorUrl());
+      url.searchParams.set("shop", project.destination_address);
+      url.searchParams.set("connectionId", project.id);
+      url.searchParams.set("reauthorize", "1");
+      resyncUrl = url.toString();
+    }
 
     if (
       connected &&
@@ -157,6 +174,10 @@ export async function GET(req: NextRequest) {
       id: project.id,
       projectName: project.project_name,
       shopDomain: project.destination_address,
+      sourceAddress: project.source_address,
+      sourceStatus: project.source_status,
+      createdAt: project.created_at,
+      updatedAt: project.updated_at,
       status: connected
         ? "CONNECTED"
         : readiness.verificationFailed
@@ -172,6 +193,7 @@ export async function GET(req: NextRequest) {
       connectorStatus,
       connectUrl,
       reconnectUrl,
+      resyncUrl,
       missingScopes,
       scopesKnown,
       ...(connected

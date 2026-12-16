@@ -18,14 +18,21 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { isShopifyProject } from "@/lib/dashboard-routes";
 
 interface ConnectionDetails {
-  shopDomain: string;
+  shopDomain?: string;
+  projectName?: string;
   status: string;
+  sourceStatus?: string;
+  sourceAddress?: string;
   createdAt?: string;
   updatedAt?: string;
   expiresAt?: string;
   refreshTokenExpiresAt?: string;
+  connectUrl?: string | null;
+  reconnectUrl?: string | null;
+  resyncUrl?: string | null;
 }
 
 export default function ProjectSettings() {
@@ -48,9 +55,14 @@ export default function ProjectSettings() {
     try {
       setLoading(true);
       setError(null);
+      setDetails(null);
 
+      const isShopifySource = isShopifyProject(activeProject);
       const res = await fetch(
-        `/api/shopify/connection-status?shop=${encodeURIComponent(activeProject)}`,
+        isShopifySource
+          ? `/api/shopify/connection-status?shop=${encodeURIComponent(activeProject)}`
+          : `/api/shopify/import-connection?project=${encodeURIComponent(activeProject)}`,
+        { cache: "no-store" },
       );
 
       if (!res.ok) {
@@ -74,6 +86,19 @@ export default function ProjectSettings() {
   const handleResync = () => {
     if (!activeProject) return;
     setResyncing(true);
+
+    if (!isShopifyProject(activeProject)) {
+      const url =
+        details?.resyncUrl ?? details?.reconnectUrl ?? details?.connectUrl;
+      if (!url) {
+        setError("Reauthorization is not available for this project.");
+        setResyncing(false);
+        return;
+      }
+      window.location.href = url;
+      return;
+    }
+
     // Redirect to Shopify connection authorization flow
     window.location.href = `/api/shopify/connect?shop=${encodeURIComponent(
       activeProject,
@@ -114,9 +139,16 @@ export default function ProjectSettings() {
     }
   };
 
-  const status = details?.status || "CONNECTED";
-  const isConnected = status === "CONNECTED";
-  const isPending = status === "PENDING";
+  const status = details?.status ?? "DISCONNECTED";
+  const isReverseFlow = Boolean(
+    activeProject && !isShopifyProject(activeProject),
+  );
+  const isSourceConnected =
+    !isReverseFlow || details?.sourceStatus === "CONNECTED";
+  const isConnected = status === "CONNECTED" && isSourceConnected;
+  const isPending = status === "PENDING" || status === "PENDING_CONNECTOR";
+  const displayShopDomain =
+    details?.shopDomain ?? details?.sourceAddress ?? activeProject ?? "None";
 
   return (
     <div className="flex-1 space-y-6">
@@ -147,12 +179,16 @@ export default function ProjectSettings() {
             </div>
             <div>
               <h2 className="text-base font-semibold text-foreground">
-                Shopify Connection Status
+                {isReverseFlow
+                  ? "Migration Connection Status"
+                  : "Shopify Connection Status"}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Store Domain:{" "}
+                {isReverseFlow ? "WordPress Source" : "Store Domain"}:{" "}
                 <span className="font-mono text-foreground/80">
-                  {activeProject || "None"}
+                  {isReverseFlow
+                    ? (details?.sourceAddress ?? activeProject ?? "None")
+                    : (details?.shopDomain ?? activeProject ?? "None")}
                 </span>
               </p>
             </div>
@@ -192,20 +228,33 @@ export default function ProjectSettings() {
         <div className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
           <div className="rounded-lg border border-primary/10 bg-muted/40 p-4">
             <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Shop Domain
+              {isReverseFlow ? "WordPress Source" : "Shop Domain"}
             </span>
             <span className="mt-1.5 block truncate font-mono text-sm font-semibold text-foreground">
-              {activeProject}
+              {isReverseFlow
+                ? (details?.sourceAddress ?? activeProject ?? "None")
+                : (details?.shopDomain ?? activeProject ?? "None")}
             </span>
           </div>
 
           <div className="rounded-lg border border-primary/10 bg-muted/40 p-4">
             <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              API Status
+              {isReverseFlow ? "Shopify Destination" : "API Status"}
             </span>
             <span className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-foreground">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              Active GraphQL & REST Access
+              {isReverseFlow ? (
+                <>
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  <span className="truncate font-mono">
+                    {displayShopDomain}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  Active GraphQL & REST Access
+                </>
+              )}
             </span>
           </div>
 

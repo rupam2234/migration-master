@@ -21,7 +21,7 @@ export function DashboardNavigation({
   const pathname = usePathname();
 
   return (
-    <div>
+    <div className={collapsed ? "flex flex-col items-center" : undefined}>
       {navItems &&
         navItems.map((item) => {
           const isActive =
@@ -31,17 +31,32 @@ export function DashboardNavigation({
             <Link
               href={item.link ?? "#"}
               key={item.title}
-              className={`flex ${
-                isActive ? "bg-primary/10 text-primary" : "text-primary/80"
-              } text-sm hover:bg-primary/10 ${collapsed ? "px-1" : "px-2"} rounded-sm font-medium items-center gap-2 py-1 my-2 whitespace-nowrap transition-colors`}
+              title={collapsed ? item.title : undefined}
+              className={`flex items-center rounded-sm text-sm font-medium whitespace-nowrap transition-colors ${
+                collapsed
+                  ? `h-10 w-10 justify-center gap-0 p-1 ${
+                      isActive
+                        ? "text-primary"
+                        : "text-primary/80 hover:bg-primary/10"
+                    }`
+                  : `h-10 w-full gap-2 px-2 ${
+                      isActive
+                        ? "bg-primary/10 text-primary"
+                        : "text-primary/80 hover:bg-primary/10"
+                    }`
+              }`}
             >
-              <span className="shrink-0 flex items-center justify-center">
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
+                  collapsed && isActive ? "bg-primary/10" : ""
+                }`}
+              >
                 {item.icon ?? <PiIcon size={12} />}
               </span>
 
               <span
                 className={`overflow-hidden transition-all duration-200 ${
-                  collapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+                  collapsed ? "hidden" : "w-auto opacity-100"
                 }`}
               >
                 {item.title}

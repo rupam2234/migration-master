@@ -47,6 +47,7 @@ export interface PipelineJobRow {
   total_batches: number;
   uploaded_batches: number;
   processed_batches: number;
+  processed_items: number;
   part_count: number;
   current_batch_seq: number | null;
   cfg: WXRConfig | null;
@@ -312,12 +313,13 @@ export async function processBatch(
   await pool.query(
     `UPDATE export_pipeline_jobs
      SET processed_batches = processed_batches + 1,
-          part_count = part_count + 1,
+         processed_items = processed_items + $3,
+         part_count = part_count + 1,
          current_batch_seq = $2,
          status = CASE WHEN processed_batches + 1 >= total_batches THEN status ELSE 'PROCESSING' END,
          updated_at = NOW()
      WHERE id = $1`,
-    [job.id, batch.seq],
+    [job.id, batch.seq, batch.records.length],
   );
 }
 
