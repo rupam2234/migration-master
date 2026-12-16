@@ -1,5 +1,4 @@
 import { pool } from "@/lib";
-import { unstable_cache } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
 async function getMigrationConnection(site: string) {
@@ -28,15 +27,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const getCachedConnection = unstable_cache(
-    () => getMigrationConnection(site),
-    ["migration-connection", site],
-    {
-      revalidate: 60 * 60,
-    },
-  );
-
-  const data = await getCachedConnection();
+  // This status changes when the plugin connects. A long-lived server cache
+  // can therefore keep reporting the pre-connection value for up to an hour.
+  // Read the small indexed row live and disable downstream HTTP caching.
+  const data = await getMigrationConnection(site);
 
   if (!data) {
     return NextResponse.json(
@@ -50,6 +44,9 @@ export async function GET(req: NextRequest) {
       source_status: data.source_status === "CONNECTED",
       destination_status: data.destination_status === "CONNECTED",
     },
-    { status: 200 },
+    {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    },
   );
 }

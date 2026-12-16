@@ -18,6 +18,8 @@ export { isShopifyProject } from "./dashboard-routes";
 export {
   getShopifyConnectorStatus,
   getShopifyConnectorUrl,
+  resolveShopifyConnectionReadiness,
+  type ShopifyConnectionReadiness,
   type ShopifyConnectorStatus,
 } from "./shopify-connector";
 export type { ResourceKey } from "./sharedResources";

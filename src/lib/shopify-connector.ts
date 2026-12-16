@@ -48,6 +48,61 @@ export function getShopifyConnectorUrl(): string {
   );
 }
 
+export type ShopifyConnectionReadiness = {
+  /** A live, usable Shopify app session was confirmed. */
+  connected: boolean;
+  /** The connector explicitly confirmed that no Shopify app session exists. */
+  appMissing: boolean;
+  /** The persisted state claims connected, but live verification was unavailable. */
+  verificationFailed: boolean;
+  /** Whether the live connector confirmed an installed app session. */
+  appInstalled: boolean;
+  /** The installed app session exists but its token must be re-authorized. */
+  reauthorizationRequired: boolean;
+};
+
+/**
+ * Resolves the effective Shopify destination state.
+ *
+ * `destination_status` only records that OAuth completed at some point. It is
+ * not proof that the Shopify app is still installed: uninstalling the app
+ * deletes the connector session but leaves the SaaS-owned project flag intact.
+ * A verified live session is therefore required before reporting connected.
+ */
+export function resolveShopifyConnectionReadiness(input: {
+  storedStatus: string | null;
+  channelProvisioned: boolean;
+  connectorStatus: ShopifyConnectorStatus | null;
+}): ShopifyConnectionReadiness {
+  const storedConnected = input.storedStatus === "CONNECTED";
+  const status = input.connectorStatus;
+  const appMissing =
+    storedConnected &&
+    status?.shopifyTokenState === "MISSING" &&
+    status.session === null;
+  const verificationFailed =
+    storedConnected && input.channelProvisioned && status === null;
+  const appInstalled =
+    status?.shopifyTokenState === "ACTIVE" ||
+    status?.shopifyTokenState === "REFRESHABLE" ||
+    status?.shopifyTokenState === "EXPIRED";
+  const reauthorizationRequired = status?.shopifyTokenState === "EXPIRED";
+  const connected =
+    storedConnected &&
+    input.channelProvisioned &&
+    status?.readyForImports === true &&
+    status.shopifyTokenState !== "MISSING" &&
+    status.shopifyTokenState !== "EXPIRED";
+
+  return {
+    connected,
+    appMissing,
+    verificationFailed,
+    appInstalled,
+    reauthorizationRequired,
+  };
+}
+
 type SignedRequestOptions = {
   method?: "GET" | "POST";
   body?: unknown;

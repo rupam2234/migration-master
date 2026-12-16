@@ -1,12 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  CheckCircle2Icon,
-  CopyIcon,
-  LifeBuoyIcon,
-  XIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, CopyIcon, LifeBuoyIcon, XIcon } from "lucide-react";
 import { AnimatedLoadingText } from "@/components/animated-loading-text";
 import { Button } from "@/components/ui/button";
 
@@ -42,7 +37,9 @@ function ContextRow({
   return (
     <div className="flex items-start justify-between gap-3">
       <dt className="shrink-0 text-primary/45">{label}</dt>
-      <dd className="min-w-0 break-all text-right text-primary/75">{children}</dd>
+      <dd className="min-w-0 break-all text-right text-primary/75">
+        {children}
+      </dd>
     </div>
   );
 }
@@ -103,7 +100,9 @@ export function SupportTicketModal({
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      setError("Couldn’t copy the export id. Please select and copy it manually.");
+      setError(
+        "Couldn’t copy the export id. Please select and copy it manually.",
+      );
     }
   };
 
@@ -175,7 +174,7 @@ export function SupportTicketModal({
             <p className="mt-1 text-xs text-primary/50">
               {reference
                 ? "Our team will reply to the email on your account."
-                : "Tell us what went wrong — the export details are attached automatically."}
+                : "Tell us what went wrong! the export details are attached automatically."}
             </p>
           </div>
           <button
@@ -276,8 +275,7 @@ export function SupportTicketModal({
                     htmlFor="support-subject"
                     className="block text-xs font-medium text-primary/70"
                   >
-                    Subject{" "}
-                    <span className="text-primary/40">(optional)</span>
+                    Subject <span className="text-primary/40">(optional)</span>
                   </label>
                   <input
                     id="support-subject"
@@ -325,7 +323,11 @@ export function SupportTicketModal({
               >
                 Cancel
               </Button>
-              <Button size="sm" onClick={() => void submit()} disabled={sending}>
+              <Button
+                size="sm"
+                onClick={() => void submit()}
+                disabled={sending}
+              >
                 <AnimatedLoadingText
                   text={sending ? "Sending request" : "Send to support"}
                   loading={sending}
