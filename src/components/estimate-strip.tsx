@@ -53,7 +53,7 @@ export function EstimateStrip({
       ? null
       : partial
         ? "Some resources can't be counted up front (images are confirmed when you pick them) — the exact total is confirmed before payment."
-        : "1 credit = 1 item • Images over 3,000 count as multiple items";
+        : "1 credit = 1 item • Image migration is free for up to 3,000 images.        ";
 
   return (
     <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-white/50 backdrop-blur-sm px-4 py-3 shadow-sm">
