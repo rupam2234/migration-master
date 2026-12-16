@@ -4,6 +4,8 @@ export { NavigationMain } from "./theme/navigation";
 export { DashboardNavigation } from "./theme/dashboardNav";
 export type { NavItems } from "./theme/dashboardNav";
 export { SelectProject } from "./theme/projectSelector";
+export { SelectService } from "./theme/serviceSelector";
+export type { MigrationService } from "./theme/serviceSelector";
 export { GlobalLoader } from "./theme/loader";
 export { default as ToolTip } from "./theme/tooltip";
 export { default as Container } from "./theme/container";

@@ -24,9 +24,20 @@ import type { DetectedCapabilities } from "@/lib/wp-capabilities";
 
 type ConnectorInfo = {
   projectName: string;
-  token: string;
-  appUrl: string;
   downloadUrl: string;
+};
+
+type ShopifyDestinationConnection = {
+  shopDomain: string | null;
+  status: string | null;
+  connected: boolean;
+  appInstalled?: boolean;
+  reauthorizationRequired?: boolean;
+  verificationFailed?: boolean;
+  channelProvisioned: boolean;
+  connectUrl: string | null;
+  reconnectUrl?: string | null;
+  missingScopes?: string[] | null;
 };
 
 type Step = "direction" | "woocommerce" | "resources" | "setup";
@@ -51,6 +62,8 @@ export default function AddSite() {
   const [connectorInfo, setConnectorInfo] = useState<ConnectorInfo | null>(
     null,
   );
+  const [shopifyDestination, setShopifyDestination] =
+    useState<ShopifyDestinationConnection | null>(null);
 
   const isWordPressSource = direction === "wp_to_shopify";
 
@@ -125,6 +138,45 @@ export default function AddSite() {
     };
   }, [projectNameForProbe, hasWooCommerce, isConnected]);
 
+  // The destination Shopify app is a separate requirement from the WordPress
+  // source plugin. A merchant may have installed the app for an earlier
+  // migration, but this project still needs its own authorization and channel.
+  // Poll until that project-specific connection is ready.
+  useEffect(() => {
+    if (!projectNameForProbe) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function checkDestination() {
+      try {
+        const res = await fetch(
+          `/api/shopify/import-connection?project=${encodeURIComponent(
+            projectNameForProbe,
+          )}`,
+        );
+        if (!res.ok) throw new Error("Failed to check Shopify destination");
+
+        const data = (await res.json()) as ShopifyDestinationConnection;
+        if (cancelled) return;
+        setShopifyDestination(data);
+
+        if (!data.connected || (data.missingScopes?.length ?? 0) > 0) {
+          timer = setTimeout(checkDestination, 5000);
+        }
+      } catch {
+        if (!cancelled) timer = setTimeout(checkDestination, 5000);
+      }
+    }
+
+    void checkDestination();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [projectNameForProbe]);
+
   // Uses the detected value for the same reason the checklist does: blocking on a
   // stale guess would trap a merchant whose site we have since confirmed.
   const blocked = useMemo(
@@ -198,6 +250,8 @@ export default function AddSite() {
   async function createPresetProject() {
     setError("");
     setConnectorInfo(null);
+    setDetected(null);
+    setShopifyDestination(null);
 
     const trimmedSourceIdentifier = sourceIdentifier.trim();
     const trimmedDestinationIdentifier = destinationIdentifier.trim();
@@ -226,6 +280,10 @@ export default function AddSite() {
           destination_address: trimmedDestinationIdentifier,
           source_status: "PENDING",
           destination_status: "PENDING",
+          // Creating this wizard for an existing WordPress source is an
+          // explicit request to start the connector handshake again. The
+          // endpoint preserves the live token for ordinary idempotent saves.
+          restart_connector: true,
           settings: {
             // Recorded so the dashboard can show the merchant's own selections
             // instead of asking again, and so support can see what they intended.
@@ -238,18 +296,26 @@ export default function AddSite() {
         }),
       });
 
+      const data = await res.json().catch(() => null);
+
       if (!res.ok) {
-        throw new Error("Failed to create migration project");
+        const serverMessage =
+          typeof data?.message === "string" && data.message.trim()
+            ? data.message.trim()
+            : `Failed to create migration project (${res.status})`;
+
+        throw new Error(
+          res.status === 401
+            ? `${serverMessage}. Your session may have expired — sign in again and retry.`
+            : serverMessage,
+        );
       }
 
-      const data = await res.json().catch(() => null);
       const connectorToken: string | undefined = data?.connector?.token;
 
       if (connectorToken) {
         setConnectorInfo({
           projectName,
-          token: connectorToken,
-          appUrl: window.location.origin,
           downloadUrl:
             data?.connector?.downloadUrl ??
             `/api/wordpress/wordpress-connector/download?token=${encodeURIComponent(
@@ -278,36 +344,101 @@ export default function AddSite() {
       <div className="max-w-2xl space-y-6">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-gray-900">
-            Connector Ready
+            Connect your stores
           </h1>
           <p className="mt-1 text-sm text-gray-500">
-            {detected?.reachable
-              ? "Your site is connected. Nothing else to do here."
-              : "Download the plugin, upload it to WordPress, and activate it. This page updates itself once it connects."}
+            WordPress-to-Shopify needs both connectors: the WordPress Connector
+            plugin to read your source and the Migration Master Shopify app to
+            write your destination.
           </p>
         </div>
 
-        {/* Live status: replaces the old "paste the token" step. The merchant
-            watches this flip to connected instead of having to reload. */}
-        <div
-          className={`rounded-sm border px-4 py-3 text-xs font-medium ${
-            detected?.reachable
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-amber-200 bg-amber-50 text-amber-800"
-          }`}
-        >
-          {detected?.reachable ? (
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Connected
-              {detected.wooCommerce === false && " — no WooCommerce found"}
-            </span>
-          ) : (
-            <span className="flex items-center gap-1.5">
-              <ArrowRight className="h-3.5 w-3.5 animate-pulse" />
-              Waiting for the plugin to activate
-            </span>
-          )}
+        {/* Setup status for both required connectors. A previous Shopify app
+            installation does not replace this project's destination
+            authorization, so each side reports its own live state. */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ConnectorStatusCard
+            title="WordPress source"
+            connector="Migration Master Connector plugin"
+            checking={detected === null}
+            ready={detected?.reachable === true}
+            pendingLabel={
+              detected === null
+                ? "Checking..."
+                : "Waiting for the plugin to activate"
+            }
+            readyLabel={
+              detected?.wooCommerce === false
+                ? "Connected — no WooCommerce found"
+                : "Connected"
+            }
+            action={
+              <a
+                href={connectorInfo.downloadUrl}
+                download
+                className="inline-flex items-center gap-1.5 rounded-sm bg-gray-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-gray-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download WordPress plugin
+              </a>
+            }
+          />
+
+          <ConnectorStatusCard
+            title="Shopify destination"
+            connector="Migration Master Shopify app"
+            checking={shopifyDestination === null}
+            ready={
+              shopifyDestination?.connected === true &&
+              shopifyDestination.channelProvisioned &&
+              (shopifyDestination.missingScopes?.length ?? 0) === 0
+            }
+            pendingLabel={
+              shopifyDestination === null
+                ? "Checking..."
+                : shopifyDestination.verificationFailed
+                  ? "Unable to verify the Shopify app connection"
+                  : (shopifyDestination?.missingScopes?.length ?? 0) > 0
+                    ? "Additional Shopify permissions required"
+                    : shopifyDestination?.reauthorizationRequired
+                      ? "Shopify authorization expired — reconnect the app"
+                      : shopifyDestination?.connected === true &&
+                          !shopifyDestination.channelProvisioned
+                        ? "Connection needs to be reprovisioned"
+                        : shopifyDestination?.appInstalled === false
+                          ? "Install and approve the Shopify app"
+                          : shopifyDestination?.status === "PENDING"
+                            ? "Waiting for Shopify approval"
+                            : "Waiting for the app to be connected"
+            }
+            readyLabel="Connected"
+            action={
+              shopifyDestination?.connectUrl ? (
+                <a
+                  href={shopifyDestination.connectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-sm bg-gray-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-gray-800"
+                >
+                  {shopifyDestination.connected ||
+                  shopifyDestination.reauthorizationRequired
+                    ? "Reconnect Shopify app"
+                    : "Install and connect Shopify app"}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              ) : shopifyDestination?.reconnectUrl ? (
+                <a
+                  href={shopifyDestination.reconnectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/30 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+                >
+                  Reconnect Shopify app
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              ) : null
+            }
+          />
         </div>
 
         {/* A merchant who guessed wrong about WooCommerce would otherwise be
@@ -321,65 +452,43 @@ export default function AddSite() {
         )}
 
         <div className="rounded-sm border border-emerald-200 bg-emerald-50/60 p-6 shadow-xs space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="rounded-sm border border-emerald-200 bg-white p-3">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-500">
-                Project
-              </p>
-              <p className="mt-1 text-sm font-medium text-gray-900 break-all">
-                {connectorInfo.projectName}
-              </p>
-            </div>
-
-            <div className="rounded-sm border border-emerald-200 bg-white p-3">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-500">
-                Download
-              </p>
-              <a
-                href={connectorInfo.downloadUrl}
-                download
-                className="mt-2 inline-flex items-center gap-1.5 rounded-sm bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-emerald-700"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download plugin zip
-              </a>
-            </div>
-          </div>
-
-          <div className="rounded-sm border border-gray-200 bg-white p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
-              Advanced — connection token
+          <div className="rounded-sm border border-emerald-200 bg-white p-3">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-500">
+              Project
             </p>
-            <p className="mt-1.5 text-xs leading-relaxed text-gray-500">
-              Only needed if you install the plugin yourself rather than using
-              the pre-configured download above.
-            </p>
-            <p className="mt-2 rounded-sm bg-gray-900 px-3 py-2 font-mono text-xs text-white break-all">
-              {connectorInfo.token}
+            <p className="mt-1 text-sm font-medium text-gray-900 break-all">
+              {connectorInfo.projectName}
             </p>
           </div>
 
           <div className="space-y-2 text-xs leading-relaxed text-gray-700">
             <p>
-              1. Download the plugin zip and upload it in WordPress under
-              Plugins {">"} Add New {">"} Upload Plugin, then activate it.
+              1. Download the WordPress Connector plugin and upload it in
+              WordPress under Plugins {">"} Add New {">"} Upload Plugin, then
+              activate it.
             </p>
             <p>
-              2. That is everything. This plugin is already configured for your
-              project, so it connects to <code>{connectorInfo.appUrl}</code> the
-              moment you activate it - there is nothing to paste or set up.
+              2. The plugin is already configured for this project, so it
+              connects automatically as soon as you activate it — there is
+              nothing to paste or set up.
             </p>
             <p>
-              3. Your site shows as connected here as soon as it activates. If
-              it does not, open Settings {">"} Migration Master Connector to
-              retry and see the error.
+              3. Connect the Migration Master Shopify app using the button
+              above. If the app was installed for an earlier migration, Shopify
+              may only ask you to approve access for this project.
+            </p>
+            <p>
+              4. Your migration is ready when both the WordPress source and
+              Shopify destination show as connected. If the plugin does not
+              connect, open Settings {">"} Migration Master Connector to retry
+              and see the error.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2 pt-2">
             <p className="flex-1 text-xs leading-relaxed text-gray-600">
-              Nothing else to do here — your dashboard picks the site up
-              automatically once the plugin activates.
+              Both connectors are required. You can complete them in either
+              order, and this page updates as each one connects.
             </p>
 
             <button
@@ -423,8 +532,8 @@ export default function AddSite() {
               from={<Logo src="/images/shopify-logo.png" alt="Shopify" />}
               to={<Logo src="/images/wordpress-logo.png" alt="WordPress" />}
               title="Shopify to WordPress"
-              blurb="Export your store to a WXR file and import it into WordPress. No WordPress plugin required."
-              needs="Just your Shopify store"
+              blurb="Export your store to a WXR file and import it into WordPress. No WordPress Connector plugin required."
+              needs="The Migration Master Shopify app only"
             />
             <DirectionCard
               onClick={() => {
@@ -435,7 +544,7 @@ export default function AddSite() {
               to={<Logo src="/images/shopify-logo.png" alt="Shopify" />}
               title="WordPress to Shopify"
               blurb="Import your content and catalog straight into Shopify, without a CSV round-trip."
-              needs="A WordPress plugin, plus WooCommerce if you sell online"
+              needs="A WordPress Connector plugin and the Shopify app"
             />
           </div>
         </>
@@ -452,6 +561,7 @@ export default function AddSite() {
             <ChoiceCard
               onClick={() => {
                 setHasWooCommerce(true);
+                setResources(defaultResources(true));
                 setStep("resources");
               }}
               title="Yes, we use WooCommerce"
@@ -460,6 +570,7 @@ export default function AddSite() {
             <ChoiceCard
               onClick={() => {
                 setHasWooCommerce(false);
+                setResources(defaultResources(false));
                 setStep("resources");
               }}
               title="No WooCommerce"
@@ -501,11 +612,11 @@ export default function AddSite() {
           <div className="flex items-center justify-between pt-1">
             <button
               type="button"
-              onClick={() => setResources([])}
-              disabled={resources.length === 0}
+              onClick={() => setResources(offeredResources)}
+              disabled={resources.length === offeredResources.length}
               className="text-xs font-medium text-gray-500 transition hover:text-gray-900 disabled:opacity-40"
             >
-              {resources.length === 0
+              {resources.length === offeredResources.length
                 ? "Everything selected"
                 : "Select everything"}
             </button>
@@ -525,9 +636,7 @@ export default function AddSite() {
         <StepShell
           onBack={() => setStep(isWordPressSource ? "resources" : "direction")}
           title={
-            isWordPressSource
-              ? "Connect your WordPress site"
-              : "Connect your Shopify store"
+            isWordPressSource ? "Connect your stores" : "Connect your stores"
           }
           subtitle="Here is everything this migration needs from you."
         >
@@ -573,7 +682,7 @@ export default function AddSite() {
                 <span>
                   {isCreatingPreset
                     ? "Setting up..."
-                    : "Create project and get plugin"}
+                    : "Create project and get connectors"}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </button>
@@ -605,7 +714,7 @@ export default function AddSite() {
                 <span>
                   {isConnecting
                     ? "Redirecting to Shopify..."
-                    : "Connect Shopify Store"}
+                    : "Connect Shopify app"}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </button>
@@ -618,6 +727,61 @@ export default function AddSite() {
 }
 
 /* --- Presentational pieces ------------------------------------------- */
+
+function ConnectorStatusCard({
+  title,
+  connector,
+  checking,
+  ready,
+  pendingLabel,
+  readyLabel,
+  action,
+}: {
+  title: string;
+  connector: string;
+  checking: boolean;
+  ready: boolean;
+  pendingLabel: string;
+  readyLabel: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`rounded-sm border px-4 py-3 ${
+        ready
+          ? "border-emerald-200 bg-emerald-50"
+          : "border-amber-200 bg-amber-50"
+      }`}
+    >
+      <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
+        {title}
+      </p>
+      <p className="mt-1 text-xs font-medium text-gray-900">{connector}</p>
+      <p
+        className={`mt-2 flex items-center gap-1.5 text-xs font-medium ${
+          ready ? "text-emerald-800" : "text-amber-800"
+        }`}
+      >
+        {ready ? (
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+        ) : checking ? (
+          <ArrowRight className="h-3.5 w-3.5 shrink-0 animate-pulse" />
+        ) : (
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+        )}
+        {ready ? readyLabel : pendingLabel}
+      </p>
+      {action ? <div className="mt-3">{action}</div> : null}
+    </div>
+  );
+}
+
+/** Resources selected by default, matching the choices shown to the merchant. */
+function defaultResources(hasWooCommerce: boolean): WordPressResource[] {
+  return availableResources(hasWooCommerce).filter(
+    (resource) => resource !== "media",
+  );
+}
 
 function Logo({ src, alt }: { src: string; alt: string }) {
   return (

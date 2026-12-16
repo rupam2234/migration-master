@@ -1,14 +1,9 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import {
-  CreditCard,
-  Loader2,
-  LockKeyhole,
-  ShieldCheck,
-  Zap,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 interface CreditPurchaseModalProps {
   open: boolean;
@@ -314,9 +309,8 @@ export function CreditPurchaseModal({
           <div>
             <h2
               id="credit-purchase-title"
-              className="flex items-center gap-2 text-lg font-semibold text-gray-900"
+              className="text-lg font-semibold text-gray-900"
             >
-              <CreditCard className="h-5 w-5 text-blue-600" />
               Purchase credits
             </h2>
             <p className="mt-1 text-sm text-gray-600">
@@ -351,18 +345,13 @@ export function CreditPurchaseModal({
               </h3>
               {purchaseMode === "wallet" ? (
                 <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-5">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-                      <Zap className="h-5 w-5" aria-hidden="true" />
+                  <div>
+                    <div className="text-sm font-semibold text-blue-950">
+                      Flexible credit purchase
                     </div>
-                    <div>
-                      <div className="text-sm font-semibold text-blue-950">
-                        Flexible credit purchase
-                      </div>
-                      <p className="text-xs text-blue-700">
-                        Select the amount that fits your migration.
-                      </p>
-                    </div>
+                    <p className="mt-1 text-xs text-blue-700">
+                      Select the amount that fits your migration.
+                    </p>
                   </div>
                   <div className="mt-5 flex items-center justify-between gap-4">
                     <span className="text-sm font-medium text-blue-950">
@@ -432,18 +421,12 @@ export function CreditPurchaseModal({
                               : "border-gray-200 hover:border-gray-300"
                           }`}
                         >
-                          <span className="flex items-center gap-3">
-                            <Zap
-                              className={`h-5 w-5 ${selected ? "text-blue-600" : "text-gray-400"}`}
-                              aria-hidden="true"
-                            />
-                            <span>
-                              <span className="block font-semibold text-gray-900">
-                                {credits.toLocaleString()} credits
-                              </span>
-                              <span className="text-xs text-gray-500">
-                                {label}
-                              </span>
+                          <span>
+                            <span className="block font-semibold text-gray-900">
+                              {credits.toLocaleString()} credits
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              {label}
                             </span>
                           </span>
                           <span className="text-right">
@@ -476,38 +459,35 @@ export function CreditPurchaseModal({
               >
                 Payment details
               </h3>
-              <div className="overflow-hidden rounded-2xl border border-slate-800/20 bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-900 p-4 text-white shadow-[0_12px_30px_-18px_rgba(30,64,175,0.65)] sm:p-5">
-                <div className="mb-4 flex items-start justify-between gap-3">
-                  <div>
-                    <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-white">
-                      <ShieldCheck
-                        className="h-4 w-4 text-blue-300"
-                        aria-hidden="true"
-                      />
+              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-gray-900">
                       Secure checkout
                     </div>
-                    <p className="text-xs leading-relaxed text-blue-100/75">
+                    <p className="mt-1 text-xs leading-relaxed text-gray-500">
                       Payment details are processed securely by Razorpay.
                     </p>
                   </div>
-                  <div className="rounded-lg border border-white/15 bg-white/10 p-2 text-blue-100">
-                    <LockKeyhole className="h-4 w-4" aria-hidden="true" />
-                  </div>
+                  {/* Official Razorpay logo: https://razorpay.com/assets/razorpay-logo.svg */}
+                  <Image
+                    src="/images/razorpay-logo.svg"
+                    alt="Razorpay"
+                    width={126}
+                    height={27}
+                    className="h-6 w-auto shrink-0"
+                  />
                 </div>
-                <div className="rounded-xl border border-white/80 bg-white p-3 text-left text-slate-950 shadow-lg shadow-slate-950/25">
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span className="font-semibold text-slate-900">
-                      Razorpay
-                    </span>
-                    <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
-                      Available
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">UPI and cards</p>
-                </div>
-                <div className="mt-3 flex items-center gap-1.5 text-[11px] text-blue-100/65">
-                  <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" />
-                  Your payment details are never stored by Migration Master.
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3 text-[11px] font-medium text-gray-600">
+                  <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">
+                    SSL secured
+                  </span>
+                  <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">
+                    UPI & cards
+                  </span>
+                  <span className="rounded-md bg-gray-100 px-2 py-1">
+                    Details not stored
+                  </span>
                 </div>
               </div>
 
@@ -615,7 +595,7 @@ export function CreditPurchaseModal({
                   {couponQuote ? (
                     <span className="font-medium text-emerald-700">
                       {couponQuote.code} applied: {couponQuote.discountPercent}%
-                      off % off
+                      off
                       {couponQuote.isFree ? " (free test)" : ""}
                     </span>
                   ) : (

@@ -255,7 +255,7 @@ export async function GET(req: NextRequest) {
               j.updated_at,
               pt.coupon_code,
               c.discount_percent AS coupon_percent,
-              j.part_count AS exported_count,
+              j.processed_items AS exported_count,
               pt.transaction_id AS razorpay_payment_id
        FROM export_pipeline_jobs j
        LEFT JOIN payment_transactions pt ON pt.id = j.payment_transaction_id
