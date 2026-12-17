@@ -92,6 +92,6 @@ Configure these non-sensitive GitHub Actions repository variables:
 - `VERCEL_ORG_ID`: canonical Vercel team ID
 - `VERCEL_PROJECT_ID`: Vercel project ID
 
-The production job exchanges its GitHub OIDC identity for a short-lived Vercel CLI token. The Vercel OIDC policy must restrict the identity to this repository, the `main` branch, and this Vercel project. Do not store a long-lived `VERCEL_TOKEN` secret.
+The production job exchanges its GitHub OIDC identity for a short-lived Vercel CLI token. The Vercel OIDC policy must restrict the identity to this repository, the `main` branch, and this Vercel project. Do not store a long-lived `VERCEL_TOKEN` secret. The deployment job passes `VERCEL_PROJECT_ID` explicitly to `vercel pull`, `vercel build`, and `vercel deploy` so a fresh runner does not depend on a pre-existing `.vercel` project link.
 
 In Vercel, automatic production deployment from Git pushes is disabled. The repository-level `vercel.json` sets `git.deploymentEnabled.main` to `false`, so the rule is applied to the reviewed commit itself and cannot be bypassed by project-dashboard drift. The workflow performs the production deployment after migration verification so code and schema move together.

@@ -14,6 +14,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/database-migrations.yml"
+      - "vercel.json"
   push:
     branches: [main]
   workflow_dispatch:
@@ -80,7 +81,7 @@ jobs:
           retention-days: 7
 
       - name: Download tested migration manifest
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: tested-migration-manifest-${{ github.sha }}
           path: artifacts
@@ -111,7 +112,7 @@ jobs:
         run: npm ci
 
       - name: Download development-tested migration manifest
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: tested-migration-manifest-${{ github.sha }}
           path: artifacts
@@ -168,10 +169,10 @@ jobs:
           policy: pol_aa37ffe9-b190-4048-91de-bdb869b1ad28
 
       - name: Pull Vercel production configuration
-        run: npx vercel@60.0.1 pull --yes --environment=production
+        run: npx vercel@60.0.1 pull --yes --environment=production --project "$VERCEL_PROJECT_ID"
 
       - name: Build Vercel production application
-        run: npx vercel@60.0.1 build --prod
+        run: npx vercel@60.0.1 build --prod --project "$VERCEL_PROJECT_ID"
 
       - name: Deploy Vercel production application
-        run: npx vercel@60.0.1 deploy --prebuilt --prod
+        run: npx vercel@60.0.1 deploy --prebuilt --prod --project "$VERCEL_PROJECT_ID"
