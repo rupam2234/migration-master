@@ -169,10 +169,10 @@ jobs:
           policy: pol_aa37ffe9-b190-4048-91de-bdb869b1ad28
 
       - name: Pull Vercel production configuration
-        run: npx vercel@60.0.1 pull --yes --environment=production
+        run: npx vercel@60.0.1 pull --yes --environment=production --project "$VERCEL_PROJECT_ID"
 
       - name: Build Vercel production application
-        run: npx vercel@60.0.1 build --prod
+        run: npx vercel@60.0.1 build --prod --project "$VERCEL_PROJECT_ID"
 
       - name: Deploy Vercel production application
-        run: npx vercel@60.0.1 deploy --prebuilt --prod
+        run: npx vercel@60.0.1 deploy --prebuilt --prod --project "$VERCEL_PROJECT_ID"
