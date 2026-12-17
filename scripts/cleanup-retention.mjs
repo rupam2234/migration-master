@@ -11,6 +11,9 @@
  *   - ownership, payments, and credit ledger: never deleted here
  */
 import { neon } from "@neondatabase/serverless";
+import { loadDatabaseEnv } from "./db-env.mjs";
+
+loadDatabaseEnv();
 
 const SNAPSHOT_BATCH_SIZE = 25;
 const JOB_BATCH_SIZE = 10;

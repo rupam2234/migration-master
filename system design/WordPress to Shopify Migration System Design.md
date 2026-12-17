@@ -4,28 +4,101 @@
 
 This document describes the ownership and request flow for the WordPress-to-Shopify direct migration path. It is intentionally a concise system-design note, not an implementation guide.
 
+For a fast orientation, start with the [Migration System Design Quick Guide](Migration%20System%20Design%20Quick%20Guide.md). This document remains the authoritative source for architecture details.
+
 ## Core principle
 
 > The Migration Master SaaS controls the migration workflow. The WordPress plugin provides source data. The Shopify connector securely executes Shopify operations.
 
-```text
-WordPress / WooCommerce
-        │
-        │ authenticated read-only source access
-        ▼
-WordPress Source Plugin
-        │
-        ▼
-Migration Master SaaS
-        │
-        │ signed server-to-server requests
-        ▼
-Shopify Connector
-        │
-        │ Shopify OAuth session + Admin GraphQL API
-        ▼
-Shopify Store
+In one sentence: **the SaaS decides what and how to migrate, the WordPress plugin exposes source data, and the Shopify connector performs Shopify writes.**
+
+## System architecture diagram
+
+```mermaid
+flowchart LR
+    Merchant[Merchant / Browser]
+
+    subgraph Source[Source site]
+        WP[WordPress / WooCommerce]
+        WPP[WordPress Source Plugin]
+        WP --> WPP
+    end
+
+    subgraph SaaS[Migration Master SaaS]
+        API[Next.js server routes]
+        Workflow[Migration workflow]
+        Jobs[Job and progress management]
+        Billing[Billing and credits]
+        API --> Workflow
+        Workflow --> Jobs
+        Workflow --> Billing
+    end
+
+    DB[(Neon PostgreSQL)]
+
+    subgraph Target[Shopify integration]
+        Connector[Shopify Connector]
+        Shopify[Shopify Store]
+        Connector -->|Admin GraphQL| Shopify
+    end
+
+    Merchant -->|Authenticated HTTPS| API
+    Workflow -->|Read-only authenticated requests| WPP
+    WPP -->|Paginated source records| Workflow
+    Workflow <-->|Migration state, jobs, billing| DB
+    API -->|Signed server-to-server command| Connector
+    Connector <-->|Shared connection state| DB
+    Connector -->|Stored OAuth token| Shopify
+
+    classDef trusted fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+    classDef control fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+    classDef external fill:#fff3e0,stroke:#ef6c00,color:#e65100
+    classDef data fill:#f3e5f5,stroke:#7b1fa2,color:#4a148c
+
+    class Merchant external
+    class WP,WPP external
+    class API,Workflow,Jobs,Billing control
+    class Connector external
+    class Shopify external
+    class DB data
 ```
+
+### How to read the diagram
+
+- The **browser** can communicate only with the SaaS. It never receives a Shopify access token, connector channel secret, plugin token, or database credential.
+- The **WordPress plugin** is a read-only source adapter. The SaaS asks for records; the plugin returns authenticated, paginated data.
+- The **SaaS** is the control plane. It owns user intent, validation, normalization, resource selection, batching, retry decisions, billing, and progress reporting.
+- The **Shopify connector** is the execution layer. It keeps the Shopify OAuth session and performs Admin GraphQL operations on behalf of the SaaS.
+- **Neon** stores SaaS migration state and shared project/channel state. The connector does not make migration policy decisions, even when it persists connector-side jobs.
+
+### Import request sequence
+
+```mermaid
+sequenceDiagram
+    actor Merchant
+    participant UI as Migration Master Dashboard
+    participant SaaS as Migration Master SaaS
+    participant WP as WordPress Source Plugin
+    participant SC as Shopify Connector
+    participant SH as Shopify Admin API
+
+    Merchant->>UI: Select source resources and start migration
+    UI->>SaaS: Authorized migration request
+    SaaS->>WP: Fetch selected source records
+    WP-->>SaaS: Paginated WordPress / WooCommerce data
+    SaaS->>SaaS: Normalize, validate, and preflight
+    SaaS->>SC: Signed bounded import command
+    SC->>SH: Admin GraphQL mutation
+    SH-->>SC: Resource result or GraphQL error
+    SC-->>SaaS: Job status and per-item result
+    SaaS-->>UI: Progress, warnings, and errors
+    Merchant->>UI: Review and approve publication
+    UI->>SaaS: Publish approved content
+    SaaS->>SC: Signed publish command
+    SC->>SH: Publish / finalize resources
+```
+
+The sequence separates **preflight** from **Shopify writes**: invalid data is caught before a destination resource is changed. Import execution is bounded and resumable, while publication remains an explicit merchant decision.
 
 ## Component responsibilities
 
@@ -158,6 +231,28 @@ SaaS
 
 Content should generally be imported as drafts first.
 
+## Database migration and deployment pipeline
+
+Database changes and application deployment are promoted as one gated pipeline:
+
+```text
+SQL migration files
+  -> development Neon: apply pending migrations
+  -> development smoke test
+  -> development schema and migration-history verification
+  -> SHA-256 migration manifest artifact
+  -> production approval (GitHub Environment)
+  -> production Neon: verify target, apply pending migrations
+  -> production read-only schema and history verification
+  -> Vercel production build and deployment
+```
+
+`schema_migrations` records the filename and checksum of each completed migration. The runner skips already-applied files and rejects edits to an applied migration. The existing production schema is adopted through migration `020` using an explicit, schema-checked baseline that does not replay historical SQL; later migrations execute normally. The production job also compares the current files with the exact manifest tested in development, preventing unverified SQL from being promoted.
+
+Development and production Neon databases must be separate. Production promotion uses a protected GitHub Environment with required reviewers. Write-capable smoke tests run only in development; production verification is read-only.
+
+See [ADR-0002](../docs/adr/0002-migration-promotion-pipeline.md) for the decision, rejected alternatives, and required environment configuration.
+
 ## Security boundaries
 
 ```text
@@ -185,36 +280,31 @@ Security rules:
 
 ## Ownership summary
 
-| Area | Owner |
-|---|---|
-| User interface | SaaS |
-| Migration decisions | SaaS |
-| Product selection | SaaS |
-| Preflight validation | SaaS |
-| Batch planning | SaaS |
-| Retry decisions | SaaS |
-| Import progress display | SaaS |
-| Publishing decisions | SaaS |
-| SEO and redirect planning | SaaS |
-| WordPress data access | WordPress plugin |
-| WooCommerce data access | WordPress plugin |
+| Area                        | Owner             |
+| --------------------------- | ----------------- |
+| User interface              | SaaS              |
+| Migration decisions         | SaaS              |
+| Product selection           | SaaS              |
+| Preflight validation        | SaaS              |
+| Batch planning              | SaaS              |
+| Retry decisions             | SaaS              |
+| Import progress display     | SaaS              |
+| Publishing decisions        | SaaS              |
+| SEO and redirect planning   | SaaS              |
+| WordPress data access       | WordPress plugin  |
+| WooCommerce data access     | WordPress plugin  |
 | Shopify OAuth token storage | Shopify connector |
-| Shopify GraphQL writes | Shopify connector |
+| Shopify GraphQL writes      | Shopify connector |
 | Shopify rate-limit handling | Shopify connector |
-| Connector job persistence | Shopify connector |
+| Connector job persistence   | Shopify connector |
 
 ## Current direct-import scope
 
-The direct GraphQL path currently focuses on products, variants, pricing, and inventory. CSV export remains available as a separate fallback.
+The direct GraphQL path is resource-parameterised across products, collections, pages, articles, customers, coupons, and orders. Products retain their existing specialized pipeline for media and variants; the other resources use writer strategies selected by a resource registry. CSV export remains available as a separate fallback.
 
-The following are separate phases rather than responsibilities of the WordPress plugin:
+ADR-0001 records that the resource writers and SaaS-side parameterisation are implemented, but a live run against a real Shopify store and merchant re-authorisation for newly required scopes were still outstanding when the decision was recorded. Treat implementation status and live verification as separate concerns when reviewing the current code.
 
-- Product media uploads
-- SEO metafields
-- URL Redirect creation
-- Pages and blog content
-- Bulk GraphQL operations
-- Advanced retry and reconciliation
+URL redirect planning belongs to the SaaS, while redirect execution belongs to the connector. Product media, SEO metafields, bulk GraphQL operations, and advanced retry and reconciliation require connector-side execution but are not responsibilities of the WordPress source plugin.
 
 ## Non-goals
 
