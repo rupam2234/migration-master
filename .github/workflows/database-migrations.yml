@@ -159,20 +159,11 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
-
       - name: Authenticate Vercel CLI with OIDC
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
         with:
           team: ${{ vars.VERCEL_ORG_ID }}
           policy: pol_aa37ffe9-b190-4048-91de-bdb869b1ad28
 
-      - name: Pull Vercel production configuration
-        run: npx vercel@60.0.1 pull --yes --environment=production --project "$VERCEL_PROJECT_ID"
-
-      - name: Build Vercel production application
-        run: npx vercel@60.0.1 build --prod --project "$VERCEL_PROJECT_ID"
-
-      - name: Deploy Vercel production application
-        run: npx vercel@60.0.1 deploy --prebuilt --prod --project "$VERCEL_PROJECT_ID"
+      - name: Build and deploy Vercel production application
+        run: npx vercel@69.4.0 deploy --yes --prod --project "$VERCEL_PROJECT_ID" --meta githubCommitSha="$GITHUB_SHA"

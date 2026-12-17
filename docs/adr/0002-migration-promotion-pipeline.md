@@ -24,7 +24,7 @@ Use `.github/workflows/database-migrations.yml` as the promotion pipeline. Every
 7. Verify the production database hostname against an expected value.
 8. Apply pending migrations to production.
 9. Verify the production schema and migration history read-only.
-10. In a separate job, build and deploy the Vercel production application.
+10. In a separate job, submit the reviewed commit to Vercel for a production build and deployment.
 
 The production migration and Vercel deployment run in separate jobs. The migration job is attached to the protected `production` environment and has no OIDC permission. The deployment job depends on the successful migration job, has OIDC permission for Vercel authentication, and is not attached to any environment that contains Neon credentials.
 
@@ -92,6 +92,8 @@ Configure these non-sensitive GitHub Actions repository variables:
 - `VERCEL_ORG_ID`: canonical Vercel team ID
 - `VERCEL_PROJECT_ID`: Vercel project ID
 
-The production job exchanges its GitHub OIDC identity for a short-lived Vercel CLI token. The Vercel OIDC policy must restrict the identity to this repository, the `main` branch, and this Vercel project. Do not store a long-lived `VERCEL_TOKEN` secret. The deployment job passes `VERCEL_PROJECT_ID` explicitly to `vercel pull`, `vercel build`, and `vercel deploy` so a fresh runner does not depend on a pre-existing `.vercel` project link.
+The production job exchanges its GitHub OIDC identity for a short-lived Vercel CLI token. The Vercel OIDC policy must restrict the identity to this repository, the `main` branch, and this Vercel project. Do not store a long-lived `VERCEL_TOKEN` secret. The deployment job passes `VERCEL_PROJECT_ID` explicitly to `vercel deploy` so a fresh runner does not depend on a pre-existing `.vercel` project link. The OIDC policy allows only the production `deploy` command for that project. The workflow records the GitHub commit SHA as Vercel deployment metadata so the promoted deployment can be audited against the reviewed commit.
+
+The workflow uploads the reviewed source tree to Vercel and lets Vercel perform the production build in its build environment. This is required because Vercel sensitive environment variables cannot be downloaded to a CI runner. The workflow therefore does not run `vercel pull` or a local prebuilt `vercel build`; doing so would either fail under the command-scoped OIDC policy or replace sensitive production values with placeholders. `.vercelignore` excludes local environment files, generated promotion/build files, dependencies, and the independently deployed connector repositories from the uploaded SaaS source bundle.
 
 In Vercel, automatic production deployment from Git pushes is disabled. The repository-level `vercel.json` sets `git.deploymentEnabled.main` to `false`, so the rule is applied to the reviewed commit itself and cannot be bypassed by project-dashboard drift. The workflow performs the production deployment after migration verification so code and schema move together.
