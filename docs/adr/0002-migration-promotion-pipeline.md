@@ -24,7 +24,9 @@ Use `.github/workflows/database-migrations.yml` as the promotion pipeline. Every
 7. Verify the production database hostname against an expected value.
 8. Apply pending migrations to production.
 9. Verify the production schema and migration history read-only.
-10. Build and deploy the Vercel production application.
+10. In a separate job, build and deploy the Vercel production application.
+
+The production migration and Vercel deployment run in separate jobs. The migration job is attached to the protected `production` environment and has no OIDC permission. The deployment job depends on the successful migration job, has OIDC permission for Vercel authentication, and is not attached to any environment that contains Neon credentials.
 
 ## Database boundary
 
@@ -33,6 +35,8 @@ Local application changes do not run migrations automatically. The `npm run db:*
 Production Neon is the single application database and is never used as a write-capable test database. The Neon CI branch is an isolated, disposable verification sandbox created from production, not a second development environment that developers or the application must maintain. Normal CI runs may leave it at the current schema to test incremental upgrades. Reset or recreate the branch before a run that requires a clean-slate proof.
 
 The CI branch has separate credentials and a different hostname. Hostname allow/deny guards prevent the development and production jobs from connecting to each other's database. Database URLs are environment-scoped GitHub secrets and are never written to artifacts or logs.
+
+Database secrets are scoped to the individual steps that connect to Neon, not to entire jobs. Checkout, dependency installation, manifest generation, artifact transfer, Vercel authentication, build, and deployment steps therefore do not inherit `DATABASE_URL` or database host metadata. The Vercel OIDC authentication action receives the GitHub OIDC request capability and the non-sensitive Vercel team/project identifiers, but no Neon credential.
 
 `schema_migrations` records the filename and checksum of each completed migration. An applied file cannot be edited without the runner failing on a checksum mismatch. The existing production database is adopted with an explicit `--baseline-through=020` cutoff after its expected legacy tables are verified. The runner records migrations through that cutoff without replaying historical SQL, then applies the tracking migration and any later migration normally. A new database does not use baseline mode and applies every migration from scratch.
 

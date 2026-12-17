@@ -32,11 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: development
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
-      DISALLOWED_DATABASE_HOSTS: ${{ secrets.PRODUCTION_DATABASE_HOST }}
-      DATABASE_TARGET: development
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -51,15 +46,26 @@ jobs:
         run: npm ci
 
       - name: Verify development database target
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
+          DISALLOWED_DATABASE_HOSTS: ${{ secrets.PRODUCTION_DATABASE_HOST }}
+          DATABASE_TARGET: development
         run: node scripts/verify-database-target.mjs
 
       - name: Apply migrations to development
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/apply-migration.mjs
 
       - name: Run development database smoke tests
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/smoke-snapshots.mjs
 
       - name: Verify development schema
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/verify-schema.mjs
 
       - name: Generate tested migration manifest
@@ -73,7 +79,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  production:
+      - name: Download tested migration manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tested-migration-manifest-${{ github.sha }}
+          path: artifacts
+
+      - name: Verify tested migration artifact
+        run: node scripts/verify-migration-manifest.mjs artifacts/migration-manifest.json
+
+  production-migration:
     name: Apply verified migration to production
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: development
@@ -82,13 +97,6 @@ jobs:
     environment: production
     permissions:
       contents: read
-      id-token: write
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
-      DISALLOWED_DATABASE_HOSTS: ${{ secrets.DEVELOPMENT_DATABASE_HOST }}
-      DATABASE_TARGET: production
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -106,19 +114,52 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: tested-migration-manifest-${{ github.sha }}
-          path: migration-manifest.json
+          path: artifacts
 
       - name: Confirm migrations match development verification
-        run: node scripts/verify-migration-manifest.mjs migration-manifest.json
+        run: node scripts/verify-migration-manifest.mjs artifacts/migration-manifest.json
 
       - name: Verify production database target
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
+          DISALLOWED_DATABASE_HOSTS: ${{ secrets.DEVELOPMENT_DATABASE_HOST }}
+          DATABASE_TARGET: production
         run: node scripts/verify-database-target.mjs
 
       - name: Apply migrations to production
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/apply-migration.mjs --baseline-through=020
 
       - name: Verify production schema
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/verify-schema.mjs
+
+  production-deploy:
+    name: Deploy Vercel production application
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: production-migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Authenticate Vercel CLI with OIDC
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
