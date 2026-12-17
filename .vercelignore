@@ -10,3 +10,11 @@
 node_modules
 .next
 *.log
+*.tsbuildinfo
+
+# Generated promotion and local build files
+/migration-manifest.json
+
+# Independently deployed connectors are not part of the SaaS source bundle.
+/migration-master-connector
+/wordpress-source-connector
