@@ -1,0 +1,136 @@
+name: Database migrations
+
+on:
+  pull_request:
+    paths:
+      - "db/migrations/**"
+      - "scripts/apply-migration.mjs"
+      - "scripts/db-env.mjs"
+      - "scripts/migration-manifest.mjs"
+      - "scripts/verify-database-target.mjs"
+      - "scripts/verify-migration-manifest.mjs"
+      - "scripts/verify-schema.mjs"
+      - "scripts/smoke-snapshots.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/database-migrations.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-migrations-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  development:
+    name: Verify migration in development
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: development
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
+      DISALLOWED_DATABASE_HOSTS: ${{ secrets.PRODUCTION_DATABASE_HOST }}
+      DATABASE_TARGET: development
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify development database target
+        run: node scripts/verify-database-target.mjs
+
+      - name: Apply migrations to development
+        run: node scripts/apply-migration.mjs
+
+      - name: Run development database smoke tests
+        run: node scripts/smoke-snapshots.mjs
+
+      - name: Verify development schema
+        run: node scripts/verify-schema.mjs
+
+      - name: Generate tested migration manifest
+        run: node scripts/migration-manifest.mjs migration-manifest.json
+
+      - name: Upload tested migration manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-migration-manifest-${{ github.sha }}
+          path: migration-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+
+  production:
+    name: Apply verified migration to production
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: development
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
+      DISALLOWED_DATABASE_HOSTS: ${{ secrets.DEVELOPMENT_DATABASE_HOST }}
+      DATABASE_TARGET: production
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download development-tested migration manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: tested-migration-manifest-${{ github.sha }}
+          path: migration-manifest.json
+
+      - name: Confirm migrations match development verification
+        run: node scripts/verify-migration-manifest.mjs migration-manifest.json
+
+      - name: Verify production database target
+        run: node scripts/verify-database-target.mjs
+
+      - name: Apply migrations to production
+        run: node scripts/apply-migration.mjs --baseline-through=020
+
+      - name: Verify production schema
+        run: node scripts/verify-schema.mjs
+
+      - name: Authenticate Vercel CLI with OIDC
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+          policy: pol_aa37ffe9-b190-4048-91de-bdb869b1ad28
+
+      - name: Pull Vercel production configuration
+        run: npx vercel@60.0.1 pull --yes --environment=production
+
+      - name: Build Vercel production application
+        run: npx vercel@60.0.1 build --prod
+
+      - name: Deploy Vercel production application
+        run: npx vercel@60.0.1 deploy --prebuilt --prod
