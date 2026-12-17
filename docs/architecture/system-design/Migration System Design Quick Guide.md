@@ -151,8 +151,8 @@ Neon holds durable application state. It does not make Shopify or WordPress the 
 | WordPress source connector | `wordpress-source-connector/`                                   |
 | Shopify connector          | `migration-master-connector/`                                   |
 | SQL migrations             | `db/migrations/`                                                |
-| Architecture decisions     | `docs/adr/`                                                     |
-| Detailed system design     | `system design/WordPress to Shopify Migration System Design.md` |
+| Architecture decisions     | `docs/architecture/decisions/`                                  |
+| Detailed system design     | `docs/architecture/system-design/WordPress to Shopify Migration System Design.md` |
 
 ## Before changing the architecture
 

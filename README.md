@@ -29,6 +29,15 @@ CSV wrangling and broken image links that come with doing it by hand.
 - [How to Migrate Shopify Products to WordPress](https://migrationmaster.online/blog/how-to-migrate-shopify-products-to-wordpress)
 - [How to Migrate Shopify Store Content to WordPress (Products, Orders, Pages, Images)](https://migrationmaster.online/blog/how-to-migrate-shopify-store-content-to-wordpress)
 
+## Documentation
+
+Architecture and operational documentation is organized under [`docs/`](docs/README.md):
+
+- [System design quick guide](docs/architecture/system-design/Migration%20System%20Design%20Quick%20Guide.md)
+- [Authoritative system design](docs/architecture/system-design/WordPress%20to%20Shopify%20Migration%20System%20Design.md)
+- [Architecture decisions](docs/architecture/decisions/README.md)
+- [CI/CD pipeline system design](docs/operations/ci-cd/CI-CD%20Pipeline%20System%20Design.md)
+
 ## Getting started
 
 1. Go to [migrationmaster.online](https://migrationmaster.online)

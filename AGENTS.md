@@ -8,9 +8,9 @@ Before editing, analyzing, refactoring, or suggesting code changes:
 
 1. Read `README.md` to understand the product goal and supported migration scope.
 2. Read the current architecture and decisions relevant to the task:
-   - `system design/Migration System Design Quick Guide.md` for a fast orientation
-   - `system design/WordPress to Shopify Migration System Design.md` for authoritative details
-   - `docs/adr/README.md`
+   - `docs/architecture/system-design/Migration System Design Quick Guide.md` for a fast orientation
+   - `docs/architecture/system-design/WordPress to Shopify Migration System Design.md` for authoritative details
+   - `docs/architecture/decisions/README.md`
    - Any ADR or linked plan referenced by the task.
 3. For changes involving either connector, also read its local documentation:
    - `migration-master-connector/README.md`
@@ -55,9 +55,9 @@ Do not touch code until this context is understood. If required context is missi
 
 ## 5. Maintain design documentation
 
-- Treat `system design/` as the current system-level design and `docs/adr/` as the record of significant architecture decisions.
+- Treat `docs/architecture/system-design/` as the current system-level design and `docs/architecture/decisions/` as the record of significant architecture decisions.
 - For a major system-level change, update the relevant system design document in the same change. This includes changes to component ownership, request flow, data flow, persistence, security boundaries, migration execution, billing, or deployment topology.
-- Add or update an ADR when a change introduces or replaces a significant architectural decision, changes a component boundary, or selects between meaningful long-term alternatives. Follow the format and lifecycle in `docs/adr/README.md`.
+- Add or update an ADR when a change introduces or replaces a significant architectural decision, changes a component boundary, or selects between meaningful long-term alternatives. Follow the format and lifecycle in `docs/architecture/decisions/README.md`.
 - Keep documentation concise and current. Explain intent, responsibilities, flow, invariants, failure behavior, and important trade-offs; do not turn it into a line-by-line implementation guide.
 - Update affected links and indexes when documents are added, renamed, or superseded.
 

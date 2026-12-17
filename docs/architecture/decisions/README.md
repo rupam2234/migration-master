@@ -15,9 +15,11 @@ than rewritten — the reasoning and the rejected options are the point.
 
 - `migration-master-connector/REVERSE_MIGRATION_PLAN.md` — the connector-side plan
   that ADR-0001 builds on (§Phase 3 lists the resource writers).
-- `system design/Migration System Design Quick Guide.md` — quick orientation to
+- `docs/architecture/system-design/Migration System Design Quick Guide.md` — quick orientation to
   component ownership, migration flow, security boundaries, and failure handling.
-- `system design/WordPress to Shopify Migration System Design.md` — overall system
+- `docs/architecture/system-design/WordPress to Shopify Migration System Design.md` — overall system
   architecture and authoritative design details.
+- `docs/operations/ci-cd/CI-CD Pipeline System Design.md` — delivery topology,
+  promotion gates, operational failure behavior, and component release boundaries.
 - `.github/workflows/database-migrations.yml` — development verification,
   protected production promotion, and post-migration Vercel deployment.

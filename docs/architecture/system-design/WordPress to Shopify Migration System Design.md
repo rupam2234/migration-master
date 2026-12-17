@@ -251,7 +251,7 @@ SQL migration files
 
 Development and production Neon databases must be separate. Production promotion uses a protected GitHub Environment with required reviewers. Write-capable smoke tests run only in development; production verification is read-only.
 
-See [ADR-0002](../docs/adr/0002-migration-promotion-pipeline.md) for the decision, rejected alternatives, and required environment configuration.
+See [ADR-0002](../decisions/0002-migration-promotion-pipeline.md) for the decision, rejected alternatives, and required environment configuration. The operational flow is detailed in the [CI/CD pipeline system design](../../operations/ci-cd/CI-CD%20Pipeline%20System%20Design.md).
 
 ## Security boundaries
 
