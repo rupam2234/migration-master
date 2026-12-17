@@ -46,11 +46,11 @@ Production verification does not run write-capable smoke tests. It only confirms
 
 ### Run all tests directly against production
 
-Rejected because it couples verification to production data and cannot prove that a migration was safe before touching production.
+Rejected because it couples verification to production data and cannot prove that a migration was safe before touching production. The same race applies to Vercel's Git-triggered production deployment: a merge to `main` can reach Vercel before the protected migration workflow completes.
 
 ### Rely on Vercel's automatic Git deployment
 
-Rejected because deployment and database migration would race. The application could become active before its schema was ready. Automatic Git-triggered production deployments should be disabled so this workflow is the single production deployment path.
+Rejected because deployment and database migration would race. The application could become active before its schema was ready. Automatic Git-triggered production deployments are disabled so this workflow is the single production deployment path.
 
 ### Keep manual production migration commands
 
@@ -65,6 +65,7 @@ Rejected because there is no enforced environment boundary, manifest comparison,
 - Applied migration files are immutable. A correction requires a new migration file.
 - The first tracked production run adopts the verified legacy schema through migration `020` without replaying historical SQL. This baseline is explicit, bounded, and fails if the expected legacy tables are absent.
 - Vercel deployment uses a short-lived OIDC-derived CLI token rather than a stored long-lived token. The identity is restricted to this repository, the `main` branch, and the `migration-master` Vercel project.
+- The repository-level `vercel.json` sets `git.deploymentEnabled.main` to `false`. Vercel therefore does not create a production deployment from a Git commit or merge to `main`; PR preview branches remain deployable, and only the gated CLI job can deploy production.
 
 ## Security and operational requirements
 
@@ -93,4 +94,4 @@ Configure these non-sensitive GitHub Actions repository variables:
 
 The production job exchanges its GitHub OIDC identity for a short-lived Vercel CLI token. The Vercel OIDC policy must restrict the identity to this repository, the `main` branch, and this Vercel project. Do not store a long-lived `VERCEL_TOKEN` secret.
 
-In Vercel, disable automatic production deployment from Git pushes. The workflow performs the deployment after migration verification so code and schema move together.
+In Vercel, automatic production deployment from Git pushes is disabled. The repository-level `vercel.json` sets `git.deploymentEnabled.main` to `false`, so the rule is applied to the reviewed commit itself and cannot be bypassed by project-dashboard drift. The workflow performs the production deployment after migration verification so code and schema move together.
