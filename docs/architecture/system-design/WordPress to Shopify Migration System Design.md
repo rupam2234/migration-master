@@ -198,6 +198,20 @@ SaaS
 
 The SaaS may use short-lived caching to avoid repeatedly querying WordPress or WooCommerce.
 
+For large or resumable source crawls, the SaaS delegates background fetching to
+a dedicated Cloudflare Worker and Workflow. The SaaS creates and deduplicates
+the run, then sends one signed start request; the Worker fetches bounded
+ten-page chunks, retries transient source failures, and commits idempotent page
+checkpoints. Neon remains the durable run and snapshot truth. The browser never
+calls the Worker or receives its authentication secret.
+
+A refresh builds a versioned snapshot without removing the previous published
+snapshot. The SaaS publishes the replacement only after verification. Neon
+Object Storage may store immutable compressed source payloads, but its objects
+are deleted only after the snapshot is verified and published or explicitly
+superseded; Neon retains the authoritative completion and audit state. R2
+remains a possible later store for very large binary media.
+
 ### 3. Preflight
 
 ```text
@@ -296,6 +310,8 @@ Security rules:
 | Area                        | Owner             |
 | --------------------------- | ----------------- |
 | User interface              | SaaS              |
+| Source discovery orchestration | SaaS (control plane) and Cloudflare Worker (data plane) |
+| Source discovery background fetching | Cloudflare Worker |
 | Migration decisions         | SaaS              |
 | Product selection           | SaaS              |
 | Preflight validation        | SaaS              |
