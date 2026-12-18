@@ -83,6 +83,13 @@ const TICK_INTERVAL_MS = 1200;
 const MAX_TICKS = 600;
 
 /**
+ * Maximum job ticks in flight from one browser at a time. The connector also
+ * applies shared global/store/project limits, but the browser should not create
+ * a large burst merely because an import contains many 25-item jobs.
+ */
+const MAX_TICK_REQUESTS_PER_ROUND = 3;
+
+/**
  * Every step below maps to an event that really happened, never to a timer:
  * the batch was accepted, a job exists, items are landing in Shopify, the job
  * settled. Nothing is displayed before its underlying request resolves.
@@ -495,40 +502,59 @@ export function ShopifyDirectImportPanel({
       // Tick failures are surfaced instead of being swallowed. A silently
       // discarded error left the card showing the previous state, so a real
       // connector failure looked like a stalled import.
-      const next = await Promise.all(
-        active.map(async (job) => {
-          try {
-            const response = await fetch(
-              `/api/wordpress/migration/${resource.key}/import/${job.id}/tick`,
-              {
-                method: "POST",
-                headers: { "x-projectName": projectName },
-                cache: "no-store",
-              },
-            );
-            if (!response.ok) {
-              const body = await response.json().catch(() => null);
-              return {
+      const next: Array<{ job: Job; failure: string | null }> = [];
+      let nextJobIndex = 0;
+      const workers = Array.from(
+        {
+          length: Math.min(MAX_TICK_REQUESTS_PER_ROUND, active.length),
+        },
+        async () => {
+          while (nextJobIndex < active.length) {
+            const job = active[nextJobIndex];
+            nextJobIndex += 1;
+            try {
+              const response = await fetch(
+                `/api/wordpress/migration/${resource.key}/import/${job.id}/tick`,
+                {
+                  method: "POST",
+                  headers: { "x-projectName": projectName },
+                  cache: "no-store",
+                },
+              );
+              if (!response.ok) {
+                const body = await response.json().catch(() => null);
+                // Capacity pressure is temporary backpressure, not an import
+                // failure. Keep the job unchanged and try it next round.
+                if (response.status === 503) {
+                  next.push({ job, failure: null });
+                  continue;
+                }
+                next.push({
+                  job,
+                  failure:
+                    body?.message ?? `Tick failed with HTTP ${response.status}`,
+                });
+                continue;
+              }
+              next.push({
+                job: ((await response.json()).job ?? job) as Job,
+                failure: null,
+              });
+            } catch (error) {
+              // Keep driving the other jobs: one unreachable batch must not strand
+              // the rest of the import.
+              next.push({
                 job,
                 failure:
-                  body?.message ?? `Tick failed with HTTP ${response.status}`,
-              };
+                  error instanceof Error
+                    ? error.message
+                    : "Tick request failed",
+              });
             }
-            return {
-              job: ((await response.json()).job ?? job) as Job,
-              failure: null,
-            };
-          } catch (error) {
-            // Keep driving the other jobs: one unreachable batch must not strand
-            // the rest of the import.
-            return {
-              job,
-              failure:
-                error instanceof Error ? error.message : "Tick request failed",
-            };
           }
-        }),
+        },
       );
+      await Promise.all(workers);
       if (generation !== pollGeneration.current) return;
       const failures = next
         .map((entry) => entry.failure)
