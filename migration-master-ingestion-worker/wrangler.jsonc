@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "migration-master-ingestion",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true,
+  },
+  "workflows": [
+    {
+      "name": "migration-master-ingestion",
+      "binding": "INGESTION_WORKFLOW",
+      "class_name": "IngestionWorkflow",
+    },
+  ],
+  "vars": {
+    "NEON_STORAGE_BUCKET": "migration-master-ingestion",
+    "NEON_STORAGE_ENDPOINT": "https://br-damp-sky-ainf1ycl.storage.c-4.us-east-1.aws.neon.tech",
+    "NEON_STORAGE_REGION": "us-east-1",
+    "INGESTION_MAX_PAGES_PER_RUN": "10000",
+    "INGESTION_CHUNK_SIZE": "10",
+    "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300",
+  },
+  "env": {
+    "development": {
+      "name": "migration-master-ingestion-development",
+      "workflows": [
+        {
+          "name": "migration-master-ingestion-development",
+          "binding": "INGESTION_WORKFLOW",
+          "class_name": "IngestionWorkflow",
+        },
+      ],
+      "vars": {
+        "NEON_STORAGE_BUCKET": "migration-master-ingestion",
+        "NEON_STORAGE_ENDPOINT": "https://br-blue-hat-ai64ajw1.storage.c-4.us-east-1.aws.neon.tech",
+        "NEON_STORAGE_REGION": "us-east-1",
+        "INGESTION_MAX_PAGES_PER_RUN": "10000",
+        "INGESTION_CHUNK_SIZE": "10",
+        "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300",
+      },
+    },
+  },
+}

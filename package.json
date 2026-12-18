@@ -14,6 +14,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:redirects": "node --experimental-strip-types scripts/test-import-redirects.mjs",
+    "test:ingestion": "node --experimental-strip-types --test scripts/test-cloudflare-ingestion.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,mjs}\" \"scripts/**/*.{js,mjs}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,mjs}\" \"scripts/**/*.{js,mjs}\""
   },

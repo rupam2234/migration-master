@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local development. Never commit the real values.
+INGESTION_AUTH_SECRET="replace-with-at-least-32-random-characters"
+DATABASE_URL="postgresql://..."
+UPSTASH_REDIS_REST_URL="https://..."
+UPSTASH_REDIS_REST_TOKEN="..."
+NEON_STORAGE_BUCKET="migration-master-ingestion"
+NEON_STORAGE_ENDPOINT="https://br-blue-hat-ai64ajw1.storage.c-4.us-east-1.aws.neon.tech"
+NEON_STORAGE_REGION="us-east-1"
+NEON_STORAGE_ACCESS_KEY_ID="nak_live_..."
+NEON_STORAGE_SECRET_ACCESS_KEY="..."
