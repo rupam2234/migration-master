@@ -9,6 +9,7 @@ Migration Master is split into three main applications so that each one owns onl
 1. **WordPress source plugin** reads WordPress and WooCommerce content.
 2. **Migration Master SaaS** controls the workflow, validation, billing, and user experience.
 3. **Shopify connector** keeps Shopify access safe and executes Shopify GraphQL writes.
+4. **Cloudflare ingestion Worker** runs long, resumable background source fetching while Vercel remains the control plane.
 
 ```mermaid
 flowchart LR
@@ -19,6 +20,10 @@ flowchart LR
     Connector -->|Admin GraphQL| Shopify[Shopify Store]
     SaaS <-->|App state| Neon[(Neon)]
     Connector <-->|Shared connection state| Neon[(Neon)]
+    SaaS -->|Signed run request| Worker[Cloudflare Worker / Workflow]
+    Worker -->|Background source reads| WPP
+    Worker -->|Run and snapshot state| Neon
+    Worker -->|Immutable source payloads| NeonObjects[(Neon Object Storage)]
 ```
 
 **Mental model:** the SaaS is the **control plane**, the plugin is the **source adapter**, and the connector is the **execution layer**.
@@ -141,7 +146,10 @@ WordPress data
   -> SaaS progress and merchant-facing result
 ```
 
-Neon holds durable application state. It does not make Shopify or WordPress the source of truth for external resources.
+Neon holds durable application state. Cloudflare ingestion payloads may be
+stored as immutable compressed objects in Neon Object Storage, but Neon remains
+the authoritative run and snapshot store. Neither makes Shopify or WordPress
+the source of truth for external resources.
 
 ## Where to look in the code
 
@@ -150,6 +158,7 @@ Neon holds durable application state. It does not make Shopify or WordPress the 
 | Main SaaS                  | `src/`                                                          |
 | WordPress source connector | `wordpress-source-connector/`                                   |
 | Shopify connector          | `migration-master-connector/`                                   |
+| Ingestion Worker           | `migration-master-ingestion-worker/`                            |
 | SQL migrations             | `db/migrations/`                                                |
 | Architecture decisions     | `docs/architecture/decisions/`                                  |
 | Detailed system design     | `docs/architecture/system-design/WordPress to Shopify Migration System Design.md` |

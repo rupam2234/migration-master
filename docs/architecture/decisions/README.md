@@ -11,6 +11,7 @@ than rewritten — the reasoning and the rejected options are the point.
 | [0001](0001-generalise-direct-import.md)     | Generalising Direct Import Beyond Products | Accepted — implemented | 2026-10-01 |
 | [0002](0002-migration-promotion-pipeline.md) | Database Migration Promotion Pipeline      | Accepted — implemented | 2026-12-17 |
 | [0003](0003-shared-import-capacity.md)       | Shared Import Tick Capacity                | Accepted — implemented | 2026-12-17 |
+| [0004](0004-cloudflare-source-ingestion.md)  | Cloudflare Source Ingestion                | Accepted — implemented | 2026-12-18 |
 
 ## Related documents
 

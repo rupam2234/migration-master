@@ -37,6 +37,9 @@ const expectedTables = [
   "credit_coupons",
   "credit_coupon_redemptions",
   "exported_item_ownership",
+  "ingestion_runs",
+  "ingestion_page_commits",
+  "ingestion_snapshots",
   "schema_migrations",
 ];
 
@@ -70,6 +73,7 @@ const expectedColumns = {
     "is_free",
   ],
   credit_coupons: ["allowed_user_id"],
+  ingestion_runs: ["user_id", "source_url"],
 };
 
 const expectedIndexes = [
@@ -88,6 +92,12 @@ const expectedIndexes = [
   "idx_credit_ledger_user",
   "idx_source_snapshots_expiry",
   "idx_resource_counts_fetched_at",
+  "idx_ingestion_runs_project",
+  "idx_ingestion_runs_status",
+  "idx_ingestion_runs_user",
+  "idx_ingestion_page_commits_chunk",
+  "uq_ingestion_snapshots_published",
+  "idx_ingestion_snapshots_run",
 ];
 
 const failures = [];
