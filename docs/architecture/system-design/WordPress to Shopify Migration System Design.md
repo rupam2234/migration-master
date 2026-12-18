@@ -35,11 +35,13 @@ flowchart LR
     end
 
     DB[(Neon PostgreSQL)]
+    Capacity[(Upstash Redis leases)]
 
     subgraph Target[Shopify integration]
         Connector[Shopify Connector]
         Shopify[Shopify Store]
         Connector -->|Admin GraphQL| Shopify
+        Connector <-->|Ephemeral tick capacity| Capacity
     end
 
     Merchant -->|Authenticated HTTPS| API
@@ -61,6 +63,7 @@ flowchart LR
     class Connector external
     class Shopify external
     class DB data
+    class Capacity data
 ```
 
 ### How to read the diagram
@@ -70,6 +73,7 @@ flowchart LR
 - The **SaaS** is the control plane. It owns user intent, validation, normalization, resource selection, batching, retry decisions, billing, and progress reporting.
 - The **Shopify connector** is the execution layer. It keeps the Shopify OAuth session and performs Admin GraphQL operations on behalf of the SaaS.
 - **Neon** stores SaaS migration state and shared project/channel state. The connector does not make migration policy decisions, even when it persists connector-side jobs.
+- **Upstash Redis** stores only short-lived import-tick leases used by the connector to coordinate capacity across instances. It is not a source of truth for jobs, items, mappings, or billing.
 
 ### Import request sequence
 
@@ -162,6 +166,7 @@ The connector is the Shopify execution layer. It is responsible for:
 - Shopify inventory operations
 - Shopify URL Redirect creation
 - Shopify rate-limit handling
+- Shared import-tick admission and capacity leases
 - Connector-side import job persistence
 - Shopify error reporting
 - Idempotency and resource mappings
@@ -218,6 +223,14 @@ SaaS
 ```
 
 The SaaS creates batches of bounded size. The connector processes only the items authorized for that job.
+
+Before writing to Shopify, the connector atomically acquires an import-tick lease across four dimensions: globally (12), per project connection (3), per Shopify store (3), and per import job (1). These leases live in Upstash Redis, expire automatically, and are released by their owner token after the tick. The per-job lease also prevents overlapping ticks from selecting the same pending items.
+
+If capacity is exhausted, the connector returns `503 CAPACITY_EXCEEDED` with `Retry-After: 1`. The SaaS preserves this backpressure response, and the browser leaves the job running for a later retry. Other connector failures remain `502`. The browser keeps no more than three job ticks in flight; this is a burst-reduction measure, while the connector leases remain the cross-instance authority.
+
+When shared Redis is unconfigured or unavailable, the connector uses conservative per-instance emergency limits rather than admitting unlimited work. This fallback bounds one connector instance but is not a global guarantee during a Redis outage. Neon remains the durable source of truth.
+
+See [ADR-0003](../decisions/0003-shared-import-capacity.md) for the decision and alternatives.
 
 ### 5. Completion and publication
 
@@ -296,6 +309,7 @@ Security rules:
 | Shopify OAuth token storage | Shopify connector |
 | Shopify GraphQL writes      | Shopify connector |
 | Shopify rate-limit handling | Shopify connector |
+| Import tick capacity        | Shopify connector |
 | Connector job persistence   | Shopify connector |
 
 ## Current direct-import scope

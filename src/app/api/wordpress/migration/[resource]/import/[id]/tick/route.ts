@@ -1,4 +1,7 @@
-import { startShopifyImportJob } from "@/lib/shopify-connector";
+import {
+  ShopifyConnectorRequestError,
+  startShopifyImportJob,
+} from "@/lib/shopify-connector";
 import { settleImportCredits } from "@/lib/import-credits";
 import { pool, requireUser } from "@/lib";
 import { NextRequest, NextResponse } from "next/server";
@@ -82,6 +85,12 @@ export async function POST(
 
     return NextResponse.json({ job });
   } catch (err) {
+    if (err instanceof ShopifyConnectorRequestError && err.status === 503) {
+      return NextResponse.json(
+        { message: err.message },
+        { status: 503, headers: { "Retry-After": "1" } },
+      );
+    }
     return NextResponse.json(
       {
         message:

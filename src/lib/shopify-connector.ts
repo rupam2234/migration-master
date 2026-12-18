@@ -109,12 +109,28 @@ type SignedRequestOptions = {
   timeoutMs?: number;
 };
 
-function connectorError(status: number, body: unknown): Error {
+export class ShopifyConnectorRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ShopifyConnectorRequestError";
+    this.status = status;
+  }
+}
+
+function connectorError(
+  status: number,
+  body: unknown,
+): ShopifyConnectorRequestError {
   const message =
     body && typeof body === "object" && "error" in body
       ? (body as { error?: { message?: string } }).error?.message
       : undefined;
-  return new Error(message ?? `Shopify connector returned HTTP ${status}`);
+  return new ShopifyConnectorRequestError(
+    status,
+    message ?? `Shopify connector returned HTTP ${status}`,
+  );
 }
 
 /** One signed request contract for all SaaS → connector calls. */
