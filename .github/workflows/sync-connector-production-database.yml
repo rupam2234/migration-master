@@ -1,0 +1,66 @@
+name: Sync connector production database credential
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: connector-production-database-credential
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync connector Production database credential
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      VERCEL_CONNECTOR_PROJECT_ID: ${{ vars.VERCEL_CONNECTOR_PROJECT_ID }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      EXPECTED_DATABASE_HOST: ${{ secrets.EXPECTED_DATABASE_HOST }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Production database target
+        run: node scripts/verify-database-target.mjs
+
+      - name: Verify Production database connectivity
+        run: node --input-type=module <<'EOF'
+          import { neon } from "@neondatabase/serverless";
+
+          const sql = neon(process.env.DATABASE_URL);
+          const rows = await sql`SELECT 1 AS ok`;
+          if (rows.length !== 1 || Number(rows[0]?.ok) !== 1) {
+          throw new Error("Production database connectivity check failed");
+          }
+          console.log("Production database connectivity verified");
+          EOF
+
+      - name: Authenticate Vercel CLI with OIDC
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+          policy: pol_ed9ed0d0-83e6-4f18-83c1-fd18977f40ad
+
+      - name: Update connector Production database credential
+        shell: bash
+        run: |
+          printf '%s' "$DATABASE_URL" | npx vercel@69.4.0 env add DATABASE_URL \
+            --environment production \
+            --sensitive \
+            --force \
+            --project "$VERCEL_CONNECTOR_PROJECT_ID" \
+            --yes
