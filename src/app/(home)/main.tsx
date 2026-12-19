@@ -85,28 +85,28 @@ const MANIFEST_ROWS = [
   { label: "Categories", count: "5", icon: Tag },
 ];
 
-const STEPS = [
-  {
-    n: "01",
-    title: "Connect your store",
-    body: "Point us at your store, or upload an export. Nothing is moved yet.",
-  },
-  {
-    n: "02",
-    title: "Preview your export",
-    body: "See exactly how many images, posts, pages, and categories will move — before you pay for anything.",
-  },
-  {
-    n: "03",
-    title: "Export",
-    body: "We generate import-ready files, split into chunks sized for your host so large catalogs don't time out on import.",
-  },
-  {
-    n: "04",
-    title: "Import",
-    body: "Drop the files into your new platform's importer, in order. Your content arrives with categories and media already attached.",
-  },
-];
+// const STEPS = [
+//   {
+//     n: "01",
+//     title: "Connect your store",
+//     body: "Point us at your store, or upload an export. Nothing is moved yet.",
+//   },
+//   {
+//     n: "02",
+//     title: "Preview your export",
+//     body: "See exactly how many images, posts, pages, and categories will move — before you pay for anything.",
+//   },
+//   {
+//     n: "03",
+//     title: "Export",
+//     body: "We generate import-ready files, split into chunks sized for your host so large catalogs don't time out on import.",
+//   },
+//   {
+//     n: "04",
+//     title: "Import",
+//     body: "Drop the files into your new platform's importer, in order. Your content arrives with categories and media already attached.",
+//   },
+// ];
 
 const WHAT_MOVES = [
   {
@@ -487,7 +487,7 @@ export default function Main() {
             </h2>
             <p className={styles["mm-section-lede"]}>
               Your store data is organized into structured, destination-ready
-              files, designed to work with the platform's supported import
+              files, designed to work with the platform&apos;s supported import
               process. Each file is prepared to make transferring your existing
               store information simpler, with less manual editing and re-entry.
             </p>
