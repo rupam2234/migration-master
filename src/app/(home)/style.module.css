@@ -149,7 +149,7 @@
 
 /* ---------- hero ---------- */
 .mm-hero {
-    padding: 0 0 56px;
+    padding: 25px 0 56px;
     display: grid;
     gap: 40px;
     grid-template-columns: 1fr;
@@ -606,7 +606,7 @@ font-family: var(--font-display), sans-serif;    font-weight: 700;
 
 /* ---------- sections ---------- */
 .mm-section {
-    padding: 64px 0;
+    padding: 35px 0;
 }
 
 .mm-section-alt {

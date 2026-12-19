@@ -21,12 +21,7 @@ import {
   Ticket,
 } from "lucide-react";
 import styles from "./style.module.css";
-import TransferStatsBadge, {
-  type SiteStats,
-} from "@/components/theme/TransferStatsBadge";
-import TrustpilotBar, {
-  type TrustpilotStats,
-} from "@/components/theme/trustpilot-bar";
+
 import { Container, Footer, Header } from "@/components";
 import { calculateTieredPrice, TIERED_PRICING } from "@/lib/pricing/tiered";
 
@@ -226,18 +221,14 @@ function routeIsLive(from: string, to: string) {
   return ROUTES.some((r) => r.from === from && r.to === to && r.live);
 }
 
-interface MainProps {
-  /** Server-fetched Trustpilot stats; when present the badge skips its client fetch. */
-  trustpilot?: TrustpilotStats;
-  /** Server-fetched site stats; when present the badge skips its client fetch. */
-  stats?: SiteStats;
-}
-
-export default function Main({ trustpilot, stats }: MainProps) {
+export default function Main() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [itemCount, setItemCount] = useState(0);
   const [fromId, setFromId] = useState("shopify");
   const [toId, setToId] = useState("wordpress");
+  const [processDirection, setProcessDirection] = useState<
+    "wp_to_shopify" | "shopify_to_wp"
+  >("wp_to_shopify");
 
   const isLive = routeIsLive(fromId, toId);
   const estimate = useMemo(() => calculateTieredPrice(itemCount), [itemCount]);
@@ -249,30 +240,35 @@ export default function Main({ trustpilot, stats }: MainProps) {
     setToId(fromId);
   };
 
+  const processButtons: {
+    title: string;
+    direction: typeof processDirection;
+  }[] = [
+    { title: "WordPress to Shopify", direction: "wp_to_shopify" },
+    { title: "Shopify to WordPress", direction: "shopify_to_wp" },
+  ];
+
   return (
     <div className={styles["mm-root"]}>
       <Header nav items={NAV_ITEMS} />
 
       <Container>
-        <TrustpilotBar initial={trustpilot} />
-
         <section className={`${styles["mm-shell"]} ${styles["mm-hero"]}`}>
           <div>
             {/* <p className={styles["mm-eyebrow"]}>
               Website & store migration, itemized
             </p> */}
             <h1 className={`${styles["mm-display"]} ${styles["mm-h1"]}`}>
-              <span>Migrate your website & store, {"  "} </span>
+              Move your store between{" "}
               <span className={styles["mm-accent"]}>
-                Reduce Manual Fixes, Preserve SEO & Data Integrity During
-                Migration
-              </span>
+                Shopify and WooCommerce
+              </span>{" "}
+              with less manual work
             </h1>
             <p className={styles["mm-sub"]}>
-              Pick your platforms below and we&apos;ll prepare import-ready
-              files for your products, customers, orders, pages, blogs, and
-              media library, cutting migration time and manual configuration.
-              Avoids broken links and images, and preserves SEO.
+              Prepare your store data for migration in either direction. Move
+              products, orders, customers, pages, blogs, images and collections
+              with a more organised workflow.
             </p>
 
             <p className={styles["mm-eyebrow"]} style={{ marginBottom: 8 }}>
@@ -325,10 +321,9 @@ export default function Main({ trustpilot, stats }: MainProps) {
             <div className={styles["mm-hero-ctas"]}>
               <a
                 className={`${styles["mm-btn"]} ${styles["mm-btn-primary"]}`}
-                href={isLive ? "#pricing" : "#faq"}
+                href="/auth/sign-in"
               >
-                {isLive ? "Start your migration" : "Get notified when it ships"}{" "}
-                <ArrowRight size={15} />
+                Start your migration <ArrowRight size={15} />
               </a>
               <a
                 className={`${styles["mm-btn"]} ${styles["mm-btn-outline"]}`}
@@ -404,9 +399,6 @@ export default function Main({ trustpilot, stats }: MainProps) {
               <h2 className={`${styles["mm-display"]} ${styles["mm-h2"]}`}>
                 Built for reliable migrations
               </h2>
-              <div className="hidden md:block">
-                <TransferStatsBadge initial={stats} />
-              </div>
             </div>
 
             <p className={styles["mm-section-lede"]}>
@@ -441,25 +433,45 @@ export default function Main({ trustpilot, stats }: MainProps) {
           className={`${styles["mm-section"]} ${styles["mm-section-alt"]}`}
         >
           <div className={styles["mm-shell"]}>
-            <div className={styles["mm-kicker"]}>
-              <span className={styles["mm-kicker-rule"]} />
-              <span className={styles["mm-eyebrow"]}>Process</span>
-            </div>
-            <h2 className={`${styles["mm-display"]} ${styles["mm-h2"]}`}>
-              Four steps, in order
-            </h2>
-            <p className={styles["mm-section-lede"]}>
-              Migrating a store doesn&apos;t need to mean copying content one by
-              one. Here&apos;s the route your content takes.
-            </p>
-            <div className={styles["mm-steps"]}>
-              {STEPS.map((s) => (
-                <div key={s.n}>
-                  <div className={styles["mm-step-n"]}>{s.n}</div>
-                  <div className={styles["mm-step-title"]}>{s.title}</div>
-                  <div className={styles["mm-step-body"]}>{s.body}</div>
+            <div className="flex flex-col gap-4">
+              <div className="relative max-w-xl mx-auto group">
+                <div />
+                <div className="relative flex items-center justify-center gap-5">
+                  {processButtons.map((item, index) => (
+                    <button
+                      key={index}
+                      onClick={() => setProcessDirection(item.direction)}
+                      className={` ${processDirection === item.direction ? "bg-primary/60" : "bg-primary/80"} hover:bg-primary/60 px-4 py-1 rounded-2xl text-primary-foreground`}
+                    >
+                      {item.title}
+                    </button>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <img
+                src={
+                  processDirection === "wp_to_shopify"
+                    ? "/images/wordpress-to-shopify.png"
+                    : "/images/shopify-to-wordpress.png"
+                }
+                alt={
+                  processDirection === "wp_to_shopify"
+                    ? "WordPress to Shopify migration steps"
+                    : "Shopify to WordPress migration steps"
+                }
+                className="rounded-lg"
+                loading="lazy"
+              />
+              <div className="flex  justify-center gap-1 mt-3">
+                {["wp_to_shopify", "shopify_to_wp"].map((key) => (
+                  <div
+                    key={key}
+                    className={`w-2 h-2 rounded-full transition-all duration-300 ${
+                      processDirection === key ? "bg-primary" : "bg-primary/20"
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -471,14 +483,13 @@ export default function Main({ trustpilot, stats }: MainProps) {
               <span className={styles["mm-eyebrow"]}>Scope</span>
             </div>
             <h2 className={`${styles["mm-display"]} ${styles["mm-h2"]}`}>
-              What actually moves
+              What moves between platforms
             </h2>
             <p className={styles["mm-section-lede"]}>
-              Everything below arrives as {toName} ready import files, built for{" "}
-              {toName}&apos;s own native importing system. The workflow is
-              designed with no re-entry, manual configuration required in mind.
-              The files are structured to plug straight into your new platform
-              so everything feels the same as it was on {fromName}.
+              Your store data is organized into structured, destination-ready
+              files, designed to work with the platform's supported import
+              process. Each file is prepared to make transferring your existing
+              store information simpler, with less manual editing and re-entry.
             </p>
             <div className={styles["mm-grid-4"]}>
               {WHAT_MOVES.map((item) => {
