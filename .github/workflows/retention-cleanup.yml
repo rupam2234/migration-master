@@ -15,7 +15,7 @@ permissions:
 jobs:
   cleanup:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,10 +25,12 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies
-        run: npm ci
+      # The cleanup script only needs the Neon serverless driver; skip the
+      # full npm ci (Next.js, React, etc.) to keep this job fast.
+      - name: Install Neon serverless driver only
+        run: npm install @neondatabase/serverless --no-save
 
       - name: Delete expired snapshots and old export artifacts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: npm run db:cleanup
+        run: node scripts/cleanup-retention.mjs
