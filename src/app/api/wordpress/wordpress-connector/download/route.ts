@@ -18,31 +18,44 @@ export async function GET(request: NextRequest) {
   const projectName =
     request.nextUrl.searchParams.get("projectName")?.trim() ?? "";
 
-  let zip: JSZip;
+  const zip = new JSZip();
+  const pluginFolder = zip.folder(PLUGIN_FOLDER_NAME);
 
-  // Try to build from the plugin source folder (works in development where the
-  // folder is present on disk). In production on Vercel, .vercelignore excludes
-  // /wordpress-source-connector from the deployment bundle, so fall back to the
-  // pre-built static zip in public/.
-  try {
-    await fs.readdir(PLUGIN_ROOT, { withFileTypes: true });
-    const sourceZip = new JSZip();
-    const pluginFolder = sourceZip.folder(PLUGIN_FOLDER_NAME);
-    if (!pluginFolder) {
-      throw new Error("Failed to create plugin archive");
-    }
-    await addDirectoryToZip(pluginFolder, PLUGIN_ROOT);
-    zip = sourceZip;
-  } catch {
-    const staticZipBuffer = await fs.readFile(PUBLIC_ZIP_PATH);
-    zip = await JSZip.loadAsync(staticZipBuffer);
+  if (!pluginFolder) {
+    return NextResponse.json(
+      { message: "Failed to create plugin archive" },
+      { status: 500 },
+    );
   }
 
-  // Inject (or overwrite) mmc-config.json so the plugin auto-connects with the
-  // project's token and app URL. When no token/appUrl are supplied, the static
-  // zip is served as-is (plugin connects manually via its settings page).
+  // Try to build from the plugin source folder (development). In production on
+  // Vercel, .vercelignore excludes /wordpress-source-connector from the
+  // deployment bundle, so fall back to the pre-built static zip in public/.
+  try {
+    await fs.readdir(PLUGIN_ROOT, { withFileTypes: true });
+    await addDirectoryToZip(pluginFolder, PLUGIN_ROOT);
+  } catch {
+    // Source folder not available (production on Vercel): load the static zip
+    // and copy its contents into the plugin folder.
+    const staticZipBuffer = await fs.readFile(PUBLIC_ZIP_PATH);
+    const loaded = await JSZip.loadAsync(staticZipBuffer);
+
+    for (const [name, entry] of Object.entries(loaded.files)) {
+      if (entry.dir) continue;
+      const content = await loaded.file(name)?.async("nodebuffer");
+      if (!content) continue;
+
+      // Strip any leading folder path so files land directly inside the
+      // plugin folder, regardless of how the static zip was structured.
+      const fileName = name.split("/").pop();
+      if (fileName) pluginFolder.file(fileName, content);
+    }
+  }
+
+  // Inject mmc-config.json inside the plugin folder (where the plugin looks
+  // for it via plugin_dir_path(__FILE__)).
   if (token && appUrl) {
-    zip.file(
+    pluginFolder.file(
       "mmc-config.json",
       JSON.stringify(
         {
