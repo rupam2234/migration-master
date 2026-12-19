@@ -320,9 +320,9 @@ export default function AddSite() {
             data?.connector?.downloadUrl ??
             `/api/wordpress/wordpress-connector/download?token=${encodeURIComponent(
               connectorToken,
-            )}&appUrl=${encodeURIComponent(window.location.origin)}&projectName=${encodeURIComponent(
-              projectName,
-            )}`,
+            )}&appUrl=${encodeURIComponent(
+              process.env.NEXT_PUBLIC_APP_URL ?? window.location.origin,
+            )}&projectName=${encodeURIComponent(projectName)}`,
         });
         setIsCreatingPreset(false);
         return;

@@ -4,6 +4,11 @@ import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 
 const PLUGIN_ROOT = path.join(process.cwd(), "wordpress-source-connector");
+const PUBLIC_ZIP_PATH = path.join(
+  process.cwd(),
+  "public",
+  "wordpress-source-connector.zip",
+);
 const ZIP_NAME = "migration-master-connector.zip";
 const PLUGIN_FOLDER_NAME = "migration-master-connector";
 
@@ -13,22 +18,31 @@ export async function GET(request: NextRequest) {
   const projectName =
     request.nextUrl.searchParams.get("projectName")?.trim() ?? "";
 
-  if (!token || !appUrl) {
-    return NextResponse.redirect(
-      new URL("/wordpress-source-connector.zip", request.url),
-    );
-  }
+  let zip: JSZip;
 
+  // Try to build from the plugin source folder (works in development where the
+  // folder is present on disk). In production on Vercel, .vercelignore excludes
+  // /wordpress-source-connector from the deployment bundle, so fall back to the
+  // pre-built static zip in public/.
   try {
-    const zip = new JSZip();
-    const pluginFolder = zip.folder(PLUGIN_FOLDER_NAME);
-
+    await fs.readdir(PLUGIN_ROOT, { withFileTypes: true });
+    const sourceZip = new JSZip();
+    const pluginFolder = sourceZip.folder(PLUGIN_FOLDER_NAME);
     if (!pluginFolder) {
       throw new Error("Failed to create plugin archive");
     }
-
     await addDirectoryToZip(pluginFolder, PLUGIN_ROOT);
-    pluginFolder.file(
+    zip = sourceZip;
+  } catch {
+    const staticZipBuffer = await fs.readFile(PUBLIC_ZIP_PATH);
+    zip = await JSZip.loadAsync(staticZipBuffer);
+  }
+
+  // Inject (or overwrite) mmc-config.json so the plugin auto-connects with the
+  // project's token and app URL. When no token/appUrl are supplied, the static
+  // zip is served as-is (plugin connects manually via its settings page).
+  if (token && appUrl) {
+    zip.file(
       "mmc-config.json",
       JSON.stringify(
         {
@@ -41,7 +55,9 @@ export async function GET(request: NextRequest) {
         2,
       ),
     );
+  }
 
+  try {
     const blob = await zip.generateAsync({ type: "nodebuffer" });
     const file = new Blob([new Uint8Array(blob)], { type: "application/zip" });
     const safeProject = projectName ? `-${slugify(projectName)}` : "";
