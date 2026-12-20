@@ -72,46 +72,33 @@ export async function getPricingTiers(): Promise<PricingTier[]> {
   return CREDIT_PRICING_TIERS.map((tier) => ({ ...tier }));
 }
 
-// Calculate total price for requested credits using tiered pricing
+// Calculate total price for requested credits using flat applicable-tier pricing
 export function calculateCreditPrice(credits: number): {
   totalUsd: number;
   totalInr: number;
   breakdown: any[];
 } {
-  const tiers = [
-    { min: 1, max: 500, rateUsd: 15, rateInr: 1245 }, // $0.15, ₹12.45
-    { min: 501, max: 5000, rateUsd: 10, rateInr: 830 }, // $0.10, ₹8.30
-    { min: 5001, max: 999999, rateUsd: 5, rateInr: 415 }, // $0.05, ₹4.15
+  const activeTier =
+    credits <= 500
+      ? { rateUsd: 15, rateInr: 1245 } // $0.15, ₹12.45
+      : credits <= 5000
+        ? { rateUsd: 10, rateInr: 830 } // $0.10, ₹8.30
+        : { rateUsd: 5, rateInr: 415 }; // $0.05, ₹4.15
+
+  const totalUsd = credits * activeTier.rateUsd;
+  const totalInr = credits * activeTier.rateInr;
+
+  const breakdown = [
+    {
+      tier: 1,
+      max: 999999,
+      rateUsd: activeTier.rateUsd,
+      rateInr: activeTier.rateInr,
+      credits,
+      amountUsd: totalUsd,
+      amountInr: totalInr,
+    },
   ];
-
-  let remainingCredits = credits;
-  let totalUsd = 0;
-  let totalInr = 0;
-  const breakdown = [];
-
-  for (const tier of tiers) {
-    if (remainingCredits <= 0) break;
-
-    const creditsInTier = Math.min(remainingCredits, tier.max - tier.min + 1);
-    const tierUsd = creditsInTier * tier.rateUsd;
-    const tierInr = creditsInTier * tier.rateInr;
-
-    if (creditsInTier > 0) {
-      breakdown.push({
-        tier: tier.min,
-        max: tier.max,
-        rateUsd: tier.rateUsd,
-        rateInr: tier.rateInr,
-        credits: creditsInTier,
-        amountUsd: tierUsd,
-        amountInr: tierInr,
-      });
-
-      totalUsd += tierUsd;
-      totalInr += tierInr;
-      remainingCredits -= creditsInTier;
-    }
-  }
 
   return {
     totalUsd,

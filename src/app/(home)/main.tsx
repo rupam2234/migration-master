@@ -23,19 +23,12 @@ import {
 import styles from "./style.module.css";
 
 import { Container, Footer, Header } from "@/components";
-import { calculateTieredPrice, TIERED_PRICING } from "@/lib/pricing/tiered";
+import { calculateTieredEstimate, TIERED_PRICING } from "@/lib/pricing/tiered";
 
 const PLATFORMS = [
   { id: "shopify", name: "Shopify" },
   { id: "wordpress", name: "WordPress" },
   // { id: "wix", name: "Wix" },
-];
-
-const features = [
-  "Quick API authentication with your store",
-  "Chunked import file for your platform's native importer",
-  "Itemized manifest before you pay",
-  "You keep the files, re-import when needed",
 ];
 
 const ROUTES = [
@@ -44,35 +37,18 @@ const ROUTES = [
   { from: "wix", to: "wordpress", live: false },
 ];
 
-const TIERS = [
-  {
-    name: "Tier 1",
-    range: "1–500 items",
-    rate: TIERED_PRICING.tier1Rate,
-    minimum: 1,
-    icon: Package,
-    blurb: "Base rate",
-    features,
-  },
-  {
-    name: "Tier 2",
-    range: "501–5,000 items",
-    rate: TIERED_PRICING.tier2Rate,
-    minimum: 501,
-    icon: Package,
-    blurb: "Mid‑volume discount",
-    features,
-  },
-  {
-    name: "Tier 3",
-    range: "5,001+ items",
-    rate: TIERED_PRICING.tier3Rate,
-    minimum: 5001,
-    icon: Package,
-    blurb: "High‑volume discount",
-    features,
-  },
-];
+// Pricing tier labels, derived from the shared pricing constants so the
+// statement on the page can never drift from how customers are actually charged.
+const TIER_LABELS: Record<1 | 2 | 3, string> = {
+  1: `Tier 1 · 1–${TIERED_PRICING.tier1Limit} items`,
+  2: `Tier 2 · ${TIERED_PRICING.tier1Limit + 1}–${TIERED_PRICING.tier2Limit.toLocaleString("en-US")} items`,
+  3: `Tier 3 · ${TIERED_PRICING.tier2Limit + 1}+ items`,
+};
+
+const PRICING_EXAMPLES = [100, 1000, 6000];
+
+const MIN_ITEMS = 1;
+const MAX_ITEMS = 20000;
 
 const MANIFEST_ROWS = [
   { label: "Products", count: "312", icon: Package },
@@ -198,22 +174,22 @@ const TRUST = [
   {
     icon: ShieldCheck,
     title: "Secure pipeline to transfer data",
-    body: "Connect securely with required permissions, generate your export, then disconnect.",
+    body: "Connect securely to your store with required permissions, generate your export, then disconnect.",
   },
   {
     icon: FileCheck,
     title: "Review Your Data Before Migration",
-    body: "See exactly what will be migrated with a detailed, itemized manifest before you purchase your migration.",
+    body: "You can see exactly what will be migrated with a detailed, itemized manifest before you pay.",
   },
   {
     icon: Database,
-    title: "Uses your destination platform's native importer",
-    body: "Outputs standard import files — like WXR for WordPress — that import through your new platform without proprietary plugins or lock-in.",
+    title: "Uses native importer & automated pipeline",
+    body: "Outputs are generated either as native import to target platform or imported directly using plugin based endpoint.",
   },
   {
     icon: CheckCircle2,
-    title: "Keeps your content intact",
-    body: "Images, categories, slugs, and metadata stay linked so your content arrives ready to use.",
+    title: "Your content hirerchy remains intact",
+    body: "Images, categories, pages, product, slugs, customers and metadata stay linked so your content arrives ready to use.",
   },
 ];
 
@@ -223,15 +199,19 @@ function routeIsLive(from: string, to: string) {
 
 export default function Main() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [itemCount, setItemCount] = useState(0);
+  const [itemCount, setItemCount] = useState(1000);
   const [fromId, setFromId] = useState("shopify");
   const [toId, setToId] = useState("wordpress");
-  const [processDirection, setProcessDirection] = useState<
-    "wp_to_shopify" | "shopify_to_wp"
-  >("wp_to_shopify");
-
   const isLive = routeIsLive(fromId, toId);
-  const estimate = useMemo(() => calculateTieredPrice(itemCount), [itemCount]);
+  const estimate = useMemo(
+    () => calculateTieredEstimate(itemCount),
+    [itemCount],
+  );
+
+  const clampItemCount = (n: number) => {
+    if (!Number.isFinite(n)) return MIN_ITEMS;
+    return Math.min(MAX_ITEMS, Math.max(MIN_ITEMS, Math.floor(n)));
+  };
   const fromName = PLATFORMS.find((p) => p.id === fromId)?.name ?? fromId;
   const toName = PLATFORMS.find((p) => p.id === toId)?.name ?? toId;
 
@@ -239,14 +219,6 @@ export default function Main() {
     setFromId(toId);
     setToId(fromId);
   };
-
-  const processButtons: {
-    title: string;
-    direction: typeof processDirection;
-  }[] = [
-    { title: "WordPress to Shopify", direction: "wp_to_shopify" },
-    { title: "Shopify to WordPress", direction: "shopify_to_wp" },
-  ];
 
   return (
     <div className={styles["mm-root"]}>
@@ -433,7 +405,7 @@ export default function Main() {
           className={`${styles["mm-section"]} ${styles["mm-section-alt"]}`}
         >
           <div className={styles["mm-shell"]}>
-            <div className="flex flex-col gap-4">
+            {/* <div className="flex flex-col gap-4">
               <div className="relative max-w-xl mx-auto group">
                 <div />
                 <div className="relative flex items-center justify-center gap-5">
@@ -472,16 +444,16 @@ export default function Main() {
                   />
                 ))}
               </div>
-            </div>
+            </div> */}
           </div>
         </section>
 
         <section id="what-moves" className={styles["mm-section"]}>
           <div className={styles["mm-shell"]}>
-            <div className={styles["mm-kicker"]}>
+            {/* <div className={styles["mm-kicker"]}>
               <span className={styles["mm-kicker-rule"]} />
               <span className={styles["mm-eyebrow"]}>Scope</span>
-            </div>
+            </div> */}
             <h2 className={`${styles["mm-display"]} ${styles["mm-h2"]}`}>
               What moves between platforms
             </h2>
@@ -513,105 +485,161 @@ export default function Main() {
           className={`${styles["mm-section"]} ${styles["mm-section-alt"]}`}
         >
           <div className={styles["mm-shell"]}>
-            <div className={styles["mm-kicker"]}>
+            {/* <div className={styles["mm-kicker"]}>
               <span className={styles["mm-kicker-rule"]} />
               <span className={styles["mm-eyebrow"]}>Pricing</span>
-            </div>
+            </div> */}
             <h2 className={`${styles["mm-display"]} ${styles["mm-h2"]}`}>
-              Priced by the item
+              Migration pricing that scales with your store
             </h2>
             <p className={styles["mm-section-lede"]}>
-              A flat fee punishes a small blog and underprices large catalogs.
-              So you pay per item exported and prepared for import — the rate
-              drops as volume goes up.
+              Usage-based pricing based on the data you choose to migrate.
+              Calculate your migration scope and estimated cost before you
+              commit.
             </p>
 
-            <div className={styles["mm-tiers"]}>
-              {TIERS.map((t) => {
-                const Icon = t.icon;
-                return (
-                  <div className={styles["mm-tier"]} key={t.name}>
-                    <div className={styles["mm-card-icon"]}>
-                      <Icon size={18} />
-                    </div>
-                    <div className={styles["mm-tier-name"]}>{t.name}</div>
-                    <div className={styles["mm-tier-range"]}>{t.range}</div>
-                    <div className={styles["mm-tier-rate"]}>
-                      <span className={styles["mm-tier-rate-num"]}>
-                        ${t.rate.toFixed(2)}
-                      </span>
-                      <span className={styles["mm-tier-rate-unit"]}>
-                        / item
-                      </span>
-                    </div>
-                    <div className={styles["mm-tier-min"]}>
-                      {t.minimum === 1
-                        ? `Free import file generation until ${formatUSD(t.minimum)}`
-                        : "No minimum"}
-                    </div>
-                    <div className={styles["mm-tier-blurb"]}>{t.blurb}</div>
-                    <ul className={styles["mm-tier-features"]}>
-                      {t.features.map((f) => (
-                        <li key={f}>
-                          <CheckCircle2 size={15} />
-                          {f}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className={styles["mm-calc"]}>
-              <div>
-                <div className={styles["mm-calc-label"]}>
-                  Estimate your export
-                </div>
-                <div className={styles["mm-calc-count"]}>
-                  {itemCount.toLocaleString()} items
+            <div className={styles["mm-pricing-calc"]}>
+              <div className={styles["mm-pricing-calc-left"]}>
+                <label
+                  htmlFor="pricing-quantity"
+                  className={styles["mm-calc-label"]}
+                >
+                  How many items are you migrating?
+                </label>
+                <div className={styles["mm-calc-count-row"]}>
+                  <span className={styles["mm-calc-count"]}>
+                    {itemCount.toLocaleString("en-US")}
+                  </span>
+                  <span className={styles["mm-calc-count-unit"]}>items</span>
                 </div>
                 <input
                   className={styles["mm-range"]}
                   type="range"
-                  min={50}
-                  max={20000}
+                  min={MIN_ITEMS}
+                  max={MAX_ITEMS}
                   step={50}
                   value={itemCount}
-                  onChange={(e) => setItemCount(Number(e.target.value))}
-                  aria-label="Number of items to export"
+                  onChange={(e) =>
+                    setItemCount(clampItemCount(Number(e.target.value)))
+                  }
+                  aria-label="Number of items to migrate (slider)"
                 />
+                <div className={styles["mm-calc-input-row"]}>
+                  <input
+                    id="pricing-quantity"
+                    type="number"
+                    min={MIN_ITEMS}
+                    max={MAX_ITEMS}
+                    step={1}
+                    value={itemCount}
+                    onChange={(e) =>
+                      setItemCount(clampItemCount(Number(e.target.value)))
+                    }
+                    className={styles["mm-calc-number"]}
+                    aria-label="Exact number of items to migrate"
+                  />
+                  <span className={styles["mm-calc-count-unit"]}>items</span>
+                </div>
+                <div className={styles["mm-calc-examples"]}>
+                  {PRICING_EXAMPLES.map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      className={`${styles["mm-calc-example"]} ${
+                        itemCount === count
+                          ? styles["mm-calc-example-active"]
+                          : ""
+                      }`}
+                      onClick={() => setItemCount(count)}
+                    >
+                      {count.toLocaleString("en-US")} items
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className={styles["mm-calc-receipt"]}>
+
+              <div className={styles["mm-pricing-calc-right"]}>
+                <div className={styles["mm-receipt-total"]}>
+                  <span className={styles["mm-receipt-total-label"]}>
+                    Estimated total
+                  </span>
+                  <span className={styles["mm-receipt-total-value"]}>
+                    {formatPrice(estimate.total)}
+                  </span>
+                </div>
+                <div className={styles["mm-receipt-row"]}>
+                  <span>Effective rate</span>
+                  <span className={styles["mm-mono"]}>
+                    ~{formatPrice(estimate.effectiveRate)}/item
+                  </span>
+                </div>
                 <div className={styles["mm-receipt-row"]}>
                   <span>Tier</span>
                   <span className={styles["mm-mono"]}>
-                    {itemCount <= 500
-                      ? "Tier 1 (0‑500)"
-                      : itemCount <= 5000
-                        ? "Tier 2 (501‑5,000)"
-                        : "Tier 3 (5,001+)"}
+                    {TIER_LABELS[estimate.activeTier]}
                   </span>
                 </div>
-                <div className={styles["mm-receipt-row"]}>
-                  <span>Rate</span>
-                  <span className={styles["mm-mono"]}>
-                    $
-                    {itemCount === 0
-                      ? "0.00"
-                      : (estimate / itemCount).toFixed(2)}{" "}
-                    / item
-                  </span>
+                <div className={styles["mm-receipt-breakdown"]}>
+                  {estimate.breakdown.map((row) => (
+                    <div className={styles["mm-receipt-row"]} key={row.tier}>
+                      <span>
+                        {row.items.toLocaleString("en-US")} items @ $
+                        {row.rate.toFixed(2)}
+                      </span>
+                      <span className={styles["mm-mono"]}>
+                        {formatPrice(row.amount)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-                <div className={styles["mm-receipt-total"]}>
-                  <span>Estimated total</span>
-                  <span>{formatUSD(Math.round(estimate))}</span>
-                </div>
-                <div className={styles["mm-receipt-tier"]}>
-                  Final price confirmed after manifest review — no surprise
-                  charges.
-                </div>
+                {/* <p className={styles["mm-receipt-note"]}>
+                  You review the itemized manifest before paying — exactly what
+                  exports and what it costs. Final price is based on that
+                  confirmed manifest, so no surprise charges.
+                </p> */}
+                <a
+                  className={`${styles["mm-btn"]} ${styles["mm-btn-primary"]}`}
+                  href="/auth/sign-in"
+                >
+                  Start your migration <ArrowRight size={15} />
+                </a>
               </div>
+            </div>
+
+            <div className={styles["mm-pricing-tiers-explainer"]}>
+              <h3 className={styles["mm-pricing-tiers-title"]}>
+                How the pricing works
+              </h3>
+              <ul className={styles["mm-pricing-tiers-list"]}>
+                <li>
+                  <span className={styles["mm-pricing-tier-range"]}>
+                    1–500 items
+                  </span>
+                  <span className={styles["mm-pricing-tier-rate"]}>
+                    $0.15/item
+                  </span>
+                </li>
+                <li>
+                  <span className={styles["mm-pricing-tier-range"]}>
+                    501–5,000 items
+                  </span>
+                  <span className={styles["mm-pricing-tier-rate"]}>
+                    $0.10/item
+                  </span>
+                </li>
+                <li>
+                  <span className={styles["mm-pricing-tier-range"]}>
+                    5,001+ items
+                  </span>
+                  <span className={styles["mm-pricing-tier-rate"]}>
+                    $0.05/item
+                  </span>
+                </li>
+              </ul>
+              {/* <p className={styles["mm-pricing-tiers-note"]}>
+                Billing is progressive: each item is charged at the rate of the
+                tier it falls into. Larger migrations pay less per item.
+              </p> */}
             </div>
           </div>
         </section>
@@ -657,10 +685,11 @@ export default function Main() {
   );
 }
 
-function formatUSD(n: number) {
-  return n.toLocaleString("en-US", {
+function formatPrice(n: number) {
+  return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0,
-  });
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
 }
