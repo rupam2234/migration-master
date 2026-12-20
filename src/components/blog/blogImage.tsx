@@ -7,7 +7,7 @@ type BlogImageProps = {
 
 export default function BlogImage({ src, alt }: BlogImageProps) {
   return (
-    <figure className="mt-6">
+    <figure className="mt-6 pb-8">
       <div className="relative w-full overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
         <Image
           src={src}

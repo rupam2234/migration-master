@@ -253,14 +253,6 @@ export default function ProjectSettings() {
                   ? "Migration Connection Status"
                   : "Shopify Connection Status"}
               </h2>
-              {/* <p className="mt-1 text-sm text-[var(--ink-soft)]">
-                {isReverseFlow ? "WordPress Source" : "Store Domain"}:{" "}
-                <span className="font-mono text-[var(--ink)]/80">
-                  {isReverseFlow
-                    ? (details?.sourceAddress ?? activeProject ?? "None")
-                    : (details?.shopDomain ?? activeProject ?? "None")}
-                </span>
-              </p> */}
             </div>
           </div>
 
