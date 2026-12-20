@@ -1,5 +1,7 @@
 # Migration Master
 
+> **Before any task in this repo, read [`AGENTS.md`](AGENTS.md) first** — plus the architecture docs it links to. It is the authoritative repo instruction file and should be followed before any code changes.
+
 **Content migration utility for moving between Shopify and WordPress.**
 
 Migration Master moves products, orders, pages, blog posts, and images between

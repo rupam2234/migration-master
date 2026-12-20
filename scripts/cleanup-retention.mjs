@@ -20,7 +20,7 @@ const JOB_BATCH_SIZE = 10;
 const SNAPSHOT_STALE_MINUTES = 15;
 const JOB_RETENTION_DAYS = 7;
 
-async function deleteBatch(sqlText, params, label) {
+async function deleteBatch(sql, sqlText, params, label) {
   const rows = await sql.query(sqlText, params);
   const count = rows?.length ?? 0;
   console.log(`${label}: ${count}`);
@@ -39,6 +39,7 @@ async function main() {
 
   do {
     deleted = await deleteBatch(
+      sql,
       `WITH victims AS (
          SELECT id
          FROM source_snapshots
@@ -59,6 +60,7 @@ async function main() {
 
   do {
     deleted = await deleteBatch(
+      sql,
       `WITH victims AS (
          SELECT id
          FROM export_pipeline_jobs
