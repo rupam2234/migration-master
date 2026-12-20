@@ -716,165 +716,253 @@ font-family: var(--font-display), sans-serif;    font-weight: 700;
 }
 
 /* pricing */
-.mm-tiers {
-    display: grid;
-    gap: 22px;
-    grid-template-columns: 1fr;
-    margin-bottom: 36px;
-}
-
-@media (min-width: 860px) {
-    .mm-tiers {
-        grid-template-columns: repeat(3, 1fr);
-    }
-}
-
-.mm-tier {
-    background: #F6F1E6;
-    border: 1px solid var(--paper-line);
-    padding: 24px 22px;
+.mm-pricing-trust {
     display: flex;
-    flex-direction: column;
-}
-
-.mm-tier-name {
-    font-family: var(--font-display), sans-serif;    
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    font-size: 1.15rem;
-    text-transform: uppercase;
-}
-
-.mm-tier-range {
-    font-size: 0.78rem;
-    color: var(--ink-soft);
-    margin-bottom: 16px;
-}
-
-.mm-tier-rate {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    margin-bottom: 4px;
-}
-
-.mm-tier-rate-num {
-    font-family: var(--font-mono), monospace;
-    font-size: 1.7rem;
-    font-weight: 600;
-}
-
-.mm-tier-rate-unit {
-    font-size: 0.8rem;
-    color: var(--ink-soft);
-}
-
-.mm-tier-min {
-    font-size: 0.78rem;
-    color: var(--ink-soft);
-    margin-bottom: 16px;
-}
-
-.mm-tier-blurb {
-    font-size: 0.86rem;
-    color: var(--ink-soft);
-    margin-bottom: 18px;
-}
-
-.mm-tier-features {
-    list-style: none;
-    padding: 0;
-    margin: 0 0 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-}
-
-.mm-tier-features li {
-    display: flex;
+    align-items: center;
     gap: 8px;
-    font-size: 0.86rem;
-    align-items: flex-start;
-}
-
-.mm-tier-features svg {
+    font-size: 0.92rem;
+    font-weight: 500;
     color: var(--route);
-    flex-shrink: 0;
-    margin-top: 2px;
+    margin: -14px 0 26px;
 }
 
-.mm-calc {
+.mm-pricing-trust svg {
+    flex-shrink: 0;
+}
+
+.mm-pricing-calc {
     background: #F6F1E6;
     border: 1px solid var(--paper-line);
     padding: 28px 26px;
     display: grid;
-    gap: 26px;
+    gap: 28px;
     grid-template-columns: 1fr;
+    margin-bottom: 30px;
 }
 
 @media (min-width: 760px) {
-    .mm-calc {
-        grid-template-columns: 1.3fr 1fr;
-        align-items: center;
+    .mm-pricing-calc {
+        grid-template-columns: 1.1fr 1fr;
+        align-items: start;
     }
 }
 
+.mm-pricing-calc-left { min-width: 0; }
+
 .mm-calc-label {
+    display: block;
     font-family: var(--font-mono), monospace;
     font-size: 0.74rem;
     letter-spacing: 0.1em;
     color: var(--ink-soft);
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     text-transform: uppercase;
+}
+
+.mm-calc-count-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 14px;
 }
 
 .mm-calc-count {
     font-family: var(--font-mono), monospace;
-    font-size: 1.5rem;
-    margin-bottom: 14px;
+    font-size: 1.9rem;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.mm-calc-count-unit {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
 }
 
 .mm-range {
     width: 100%;
     accent-color: var(--route);
+    margin: 0 0 16px;
 }
 
-.mm-calc-receipt {
+.mm-calc-input-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.mm-calc-number {
+    width: 120px;
+    background: #fff;
+    border: 1px solid var(--paper-line);
+    border-radius: 6px;
+    padding: 9px 12px;
+    font-family: var(--font-mono), monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.95rem;
+    color: var(--ink);
+    text-align: right;
+}
+
+.mm-calc-number:focus {
+    outline: none;
+    border-color: var(--route);
+    box-shadow: 0 0 0 3px rgba(47, 111, 98, 0.18);
+}
+
+.mm-calc-examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.mm-calc-example {
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 7px 13px;
+    border: 1px solid var(--paper-line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.mm-calc-example:hover {
+    border-color: var(--route);
+    color: var(--route);
+}
+
+.mm-calc-example-active,
+.mm-calc-example-active:hover {
+    background: var(--route);
+    border-color: var(--route);
+    color: #fff;
+}
+
+.mm-pricing-calc-right {
     border-left: 2px dashed var(--paper-line);
     padding-left: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 
 @media (max-width: 759px) {
-    .mm-calc-receipt {
+    .mm-pricing-calc-right {
         border-left: none;
         border-top: 2px dashed var(--paper-line);
         padding-left: 0;
-        padding-top: 18px;
+        padding-top: 20px;
     }
+}
+
+.mm-receipt-total {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 14px;
+    border-bottom: 2px solid var(--paper-line);
+}
+
+.mm-receipt-total-label {
+    font-family: var(--font-mono), monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    color: var(--ink-soft);
+    text-transform: uppercase;
+}
+
+.mm-receipt-total-value {
+    font-family: var(--font-mono), monospace;
+    font-size: 2.15rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--ink);
 }
 
 .mm-receipt-row {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     font-size: 0.86rem;
-    margin-bottom: 8px;
     color: var(--ink-soft);
 }
 
-.mm-receipt-total {
+.mm-receipt-breakdown {
     display: flex;
-    justify-content: space-between;
-    font-size: 1.3rem;
-    font-weight: 600;
-    margin-top: 10px;
-    font-family: var(--font-mono), monospace;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px dashed var(--paper-line);
+    padding-top: 10px;
 }
 
-.mm-receipt-tier {
+.mm-receipt-note {
     font-size: 0.76rem;
-    color: var(--route);
-    font-family: var(--font-mono), monospace;
+    color: var(--ink-soft);
+    line-height: 1.5;
+    margin: 0;
+}
+
+.mm-pricing-calc-right .mm-btn {
+    align-self: flex-start;
     margin-top: 4px;
+    text-decoration: none;
+}
+
+.mm-pricing-tiers-explainer {
+    border-top: 1px solid var(--paper-line);
+    padding-top: 24px;
+}
+
+.mm-pricing-tiers-title {
+    font-family: var(--font-display), sans-serif;
+    font-size: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin: 0 0 14px;
+}
+
+.mm-pricing-tiers-list {
+    list-style: none;
+    display: grid;
+    gap: 12px;
+    padding: 0;
+    margin: 0 0 16px;
+}
+
+@media (min-width: 760px) {
+    .mm-pricing-tiers-list {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+.mm-pricing-tiers-list li {
+    background: #F6F1E6;
+    border: 1px solid var(--paper-line);
+    padding: 12px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.86rem;
+}
+
+.mm-pricing-tier-range {
+    color: var(--ink-soft);
+}
+
+.mm-pricing-tier-rate {
+    font-family: var(--font-mono), monospace;
+    font-weight: 600;
+}
+
+.mm-pricing-tiers-note {
+    font-size: 0.82rem;
+    color: var(--ink-soft);
+    max-width: 640px;
+    margin: 0;
 }
 
 /* faq */

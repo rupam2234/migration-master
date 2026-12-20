@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
+import { calculateTieredEstimate, TIERED_PRICING } from "@/lib/pricing/tiered";
 
 interface CreditPurchaseModalProps {
   open: boolean;
@@ -15,19 +16,22 @@ interface CreditPurchaseModalProps {
 }
 
 const PRICING_TIERS = [
-  { min: 1, max: 500, rate: 0.15 },
-  { min: 501, max: 5_000, rate: 0.1 },
-  { min: 5_001, max: Number.POSITIVE_INFINITY, rate: 0.05 },
+  { min: 1, max: TIERED_PRICING.tier1Limit, rate: TIERED_PRICING.tier1Rate },
+  {
+    min: TIERED_PRICING.tier1Limit + 1,
+    max: TIERED_PRICING.tier2Limit,
+    rate: TIERED_PRICING.tier2Rate,
+  },
+  {
+    min: TIERED_PRICING.tier2Limit + 1,
+    max: Number.POSITIVE_INFINITY,
+    rate: TIERED_PRICING.tier3Rate,
+  },
 ] as const;
 
 function calculatePrice(credits: number): { price: number; currency: "USD" } {
-  const safeCredits = Math.max(1, Math.floor(credits || 1));
-  const tier =
-    PRICING_TIERS.find(
-      ({ min, max }) => safeCredits >= min && safeCredits <= max,
-    ) ?? PRICING_TIERS[PRICING_TIERS.length - 1];
-
-  return { price: safeCredits * tier.rate, currency: "USD" };
+  const estimate = calculateTieredEstimate(credits);
+  return { price: estimate.total, currency: "USD" };
 }
 
 // Generate exactly 3 DISTINCT, ascending smart credit options:
@@ -305,15 +309,15 @@ export function CreditPurchaseModal({
         className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl min-w-0 flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100dvh-3rem)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-4 py-4 sm:px-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--paper-line)] px-4 py-4 sm:px-6">
           <div>
             <h2
               id="credit-purchase-title"
-              className="text-lg font-semibold text-gray-900"
+              className="text-lg font-semibold text-[var(--ink)]"
             >
               Purchase credits
             </h2>
-            <p className="mt-1 text-sm text-gray-600">
+            <p className="mt-1 text-sm text-[var(--ink-soft)]">
               {purchaseMode === "wallet"
                 ? "Add credits to your account for future migrations."
                 : `${required} ${required === 1 ? "credit is" : "credits are"} required for this export.`}
@@ -323,7 +327,7 @@ export function CreditPurchaseModal({
             type="button"
             onClick={() => onOpenChange(false)}
             disabled={loading}
-            className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-md p-1 text-[var(--ink-soft)] hover:bg-[var(--paper-deep)] hover:text-[var(--route)] disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Close credit purchase dialog"
           >
             <span aria-hidden="true" className="text-xl leading-none">
@@ -344,56 +348,58 @@ export function CreditPurchaseModal({
                   : "Choose an amount"}
               </h3>
               {purchaseMode === "wallet" ? (
-                <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-5">
+                <div className="rounded-2xl border border-[var(--paper-line)] bg-[var(--paper-deep)]/60 p-5">
                   <div>
-                    <div className="text-sm font-semibold text-blue-950">
+                    <div className="text-sm font-semibold text-[var(--ink)]">
                       Flexible credit purchase
                     </div>
-                    <p className="mt-1 text-xs text-blue-700">
+                    <p className="mt-1 text-xs text-[var(--ink-soft)]">
                       Select the amount that fits your migration.
                     </p>
                   </div>
                   <div className="mt-5 flex items-center justify-between gap-4">
-                    <span className="text-sm font-medium text-blue-950">
+                    <span className="text-sm font-medium text-[var(--ink)]">
                       Credits to add
                     </span>
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
                         min={1}
-                        max={10000}
+                        max={100000}
                         step={1}
                         value={selectedCredits}
                         onChange={(event) => {
                           const next = Number(event.target.value);
                           setSelectedCredits(
                             Math.min(
-                              10000,
+                              100000,
                               Math.max(1, Number.isFinite(next) ? next : 1),
                             ),
                           );
                         }}
-                        className="w-24 rounded-lg border border-blue-200 bg-white px-2 py-1 text-right text-lg font-bold tabular-nums text-blue-950 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
+                        className="w-40 rounded-lg border border-[var(--paper-line)] bg-white px-2 py-1 text-right text-lg font-bold tabular-nums text-[var(--ink)] outline-none focus:border-[var(--route)] focus:ring-2 focus:ring-[var(--route)]/20"
                         aria-label="Number of credits to purchase"
                       />
-                      <span className="text-sm text-blue-800">credits</span>
+                      <span className="text-sm text-[var(--ink-soft)]">
+                        credits
+                      </span>
                     </div>
                   </div>
                   <input
                     type="range"
                     min={1}
-                    max={10000}
+                    max={100000}
                     step={1}
                     value={selectedCredits}
                     onChange={(event) =>
                       setSelectedCredits(Number(event.target.value))
                     }
-                    className="mt-4 h-2 w-full cursor-pointer accent-blue-600"
+                    className="mt-4 h-2 w-full cursor-pointer accent-[var(--route)]"
                     aria-label="Credit amount"
                   />
-                  <div className="mt-2 flex justify-between text-[11px] text-blue-700/70">
+                  <div className="mt-2 flex justify-between text-[11px] text-[var(--ink-soft)]/70">
                     <span>1 credit</span>
-                    <span>10,000 credits</span>
+                    <span>100,000 credits</span>
                   </div>
                 </div>
               ) : (
@@ -417,23 +423,23 @@ export function CreditPurchaseModal({
                           onClick={() => setSelectedCredits(credits)}
                           className={`flex w-full items-center justify-between rounded-xl border-2 p-4 text-left transition ${
                             selected
-                              ? "border-blue-500 bg-blue-50"
-                              : "border-gray-200 hover:border-gray-300"
+                              ? "border-[var(--route)] bg-[var(--paper-deep)]/60"
+                              : "border-[var(--paper-line)] hover:border-[var(--route)]"
                           }`}
                         >
                           <span>
-                            <span className="block font-semibold text-gray-900">
+                            <span className="block font-semibold text-[var(--ink)]">
                               {credits.toLocaleString()} credits
                             </span>
-                            <span className="text-xs text-gray-500">
+                            <span className="text-xs text-[var(--ink-soft)]">
                               {label}
                             </span>
                           </span>
                           <span className="text-right">
-                            <span className="block font-semibold text-gray-900">
+                            <span className="block font-semibold text-[var(--ink)]">
                               ${option.price.toFixed(2)}
                             </span>
-                            <span className="text-xs text-gray-500">
+                            <span className="text-xs text-[var(--ink-soft)]">
                               ${(option.price / credits).toFixed(2)}/credit
                             </span>
                           </span>
@@ -441,7 +447,7 @@ export function CreditPurchaseModal({
                       );
                     })}
                   </div>
-                  <p className="mt-4 rounded-lg bg-blue-50 p-3 text-xs leading-relaxed text-blue-800">
+                  <p className="mt-4 rounded-lg bg-[var(--paper-deep)]/60 p-3 text-xs leading-relaxed text-[var(--ink)]">
                     $0.15/credit up to 500 · $0.10/credit for 501–5,000 ·
                     $0.05/credit above 5,000.
                   </p>
@@ -455,17 +461,17 @@ export function CreditPurchaseModal({
             >
               <h3
                 id="payment-details-title"
-                className="mb-3 text-sm font-semibold text-gray-900"
+                className="mb-3 text-sm font-semibold text-[var(--ink)]"
               >
                 Payment details
               </h3>
-              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+              <div className="rounded-xl border border-[var(--paper-line)] bg-[var(--paper)] p-4 shadow-sm">
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-gray-900">
+                    <div className="text-sm font-semibold text-[var(--ink)]">
                       Secure checkout
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--ink-soft)]">
                       Payment details are processed securely by Razorpay.
                     </p>
                   </div>
@@ -478,49 +484,51 @@ export function CreditPurchaseModal({
                     className="h-6 w-auto shrink-0"
                   />
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3 text-[11px] font-medium text-gray-600">
-                  <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--paper-line)] pt-3 text-[11px] font-medium text-[var(--ink-soft)]">
+                  <span className="rounded-md bg-[var(--stamp)]/10 px-2 py-1 text-[var(--stamp)]">
                     SSL secured
                   </span>
-                  <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">
+                  <span className="rounded-md bg-[var(--paper-deep)]/60 px-2 py-1 text-[var(--route)]">
                     UPI & cards
                   </span>
-                  <span className="rounded-md bg-gray-100 px-2 py-1">
+                  <span className="rounded-md bg-[var(--paper-deep)]/40 px-2 py-1">
                     Details not stored
                   </span>
                 </div>
               </div>
 
-              <div className="mt-4 min-w-0 rounded-xl bg-gray-50 p-3">
+              <div className="mt-4 min-w-0 rounded-xl bg-[var(--paper-deep)]/40 p-3">
                 <div className="flex items-center justify-between py-1 text-sm">
-                  <span className="text-gray-600">Credits</span>
-                  <span className="font-medium text-gray-900">
+                  <span className="text-[var(--ink-soft)]">Credits</span>
+                  <span className="font-medium text-[var(--ink)]">
                     {selectedCredits.toLocaleString()}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-1 text-sm">
-                  <span className="text-gray-600">Price per credit</span>
-                  <span className="font-medium text-gray-900">
+                  <span className="text-[var(--ink-soft)]">
+                    Price per credit
+                  </span>
+                  <span className="font-medium text-[var(--ink)]">
                     ${(priceInfo.price / selectedCredits).toFixed(2)}
                   </span>
                 </div>
-                <div className="mt-2 flex items-center justify-between border-t border-gray-200 pt-3">
-                  <span className="font-semibold text-gray-900">
+                <div className="mt-2 flex items-center justify-between border-t border-[var(--paper-line)] pt-3">
+                  <span className="font-semibold text-[var(--ink)]">
                     {couponQuote ? "Amount due" : "Total"}
                   </span>
                   <span className="text-right">
                     {couponQuote && (
-                      <span className="block text-xs text-gray-400 line-through">
+                      <span className="block text-xs text-[var(--ink-soft)] line-through">
                         {displayCurrency}
                         {displayedOriginalTotal.toFixed(2)}
                       </span>
                     )}
-                    <span className="block text-xl font-semibold text-gray-900">
+                    <span className="block text-xl font-semibold text-[var(--ink)]">
                       {displayCurrency}
                       {displayedTotal.toFixed(2)}
                     </span>
                     {couponQuote && displayedDiscount > 0 && (
-                      <span className="block text-xs font-medium text-emerald-600">
+                      <span className="block text-xs font-medium text-[var(--stamp)]">
                         You save {displayCurrency}
                         {displayedDiscount.toFixed(2)}
                       </span>
@@ -532,7 +540,7 @@ export function CreditPurchaseModal({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="mb-4 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800"
+                  className="mb-4 flex items-center gap-2 rounded-lg border border-[var(--paper-line)] bg-[var(--paper-deep)]/60 px-3 py-2 text-sm font-medium text-[var(--ink)]"
                 >
                   <Loader2
                     className="h-4 w-4 animate-spin"
@@ -545,16 +553,16 @@ export function CreditPurchaseModal({
               {purchaseError && (
                 <div
                   role="alert"
-                  className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                  className="mt-4 rounded-lg border border-[var(--stamp)]/20 bg-[var(--stamp)]/10 p-3 text-sm text-[var(--stamp)]"
                 >
                   {purchaseError}
                 </div>
               )}
 
-              <div className="mt-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+              <div className="mt-3 rounded-xl border border-[var(--paper-line)] bg-[var(--paper)] p-3 shadow-sm">
                 <label
                   htmlFor="credit-coupon-code"
-                  className="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-500"
+                  className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]"
                 >
                   Discount code
                 </label>
@@ -574,7 +582,7 @@ export function CreditPurchaseModal({
                     }}
                     placeholder="Enter code"
                     maxLength={64}
-                    className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm uppercase tracking-wide outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--paper-line)] px-3 py-2 text-sm uppercase tracking-wide outline-none transition focus:border-[var(--route)] focus:ring-2 focus:ring-[var(--route)]/20"
                     aria-describedby="coupon-status"
                   />
                   <Button
@@ -593,13 +601,13 @@ export function CreditPurchaseModal({
                   className="mt-2 min-h-4 text-xs"
                 >
                   {couponQuote ? (
-                    <span className="font-medium text-emerald-700">
+                    <span className="font-medium text-[var(--route)]">
                       {couponQuote.code} applied: {couponQuote.discountPercent}%
                       off
                       {couponQuote.isFree ? " (free test)" : ""}
                     </span>
                   ) : (
-                    <span className="text-gray-400">
+                    <span className="text-[var(--ink-soft)]">
                       Discount eligibility and pricing are securely verified at
                       checkout.
                     </span>
@@ -619,7 +627,7 @@ export function CreditPurchaseModal({
                 </Button>
                 <Button
                   type="button"
-                  className="flex-1"
+                  className="flex-1 bg-[var(--stamp)] text-[#F6F0E4] hover:bg-[var(--stamp)]/90"
                   onClick={handlePurchase}
                   disabled={loading}
                 >
