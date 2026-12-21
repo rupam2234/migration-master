@@ -5,9 +5,9 @@
 -- flow (migration_connections) never creates a legacy shopify_connections row,
 -- so OAuth session upserts failed for new migration projects with P2003.
 --
--- This migration drops the constraint and is idempotent (no-op once the
--- constraint is already gone). The reverse flow's channel state remains
--- migration_connections' destination_status; project deletion still removes
+-- This migration drops the constraint and is idempotent (a no-op once the
+-- constraint is already gone). The reverse flow channel state remains
+-- migration_connections destination_status and project deletion still removes
 -- the session explicitly via the delete-project route.
 
 ALTER TABLE shopify."Session"
