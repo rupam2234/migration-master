@@ -129,7 +129,7 @@ function mmc_attempt_connect(array $settings) {
     $token = trim((string) ($settings['connection_token'] ?? ''));
 
     if (empty($app_url) || empty($token)) {
-        return new WP_Error('mmc_missing_fields', 'App URL and connection token are required.');
+        return new WP_Error('mmc_missing_fields', 'Connector token is missing. The token is applied automatically when you download the plugin from the Migration Master dashboard - re-download the plugin if you installed it earlier.');
     }
 
     $woo_keys = mmc_get_or_create_woocommerce_keys();
@@ -198,7 +198,6 @@ add_action('admin_menu', 'mmc_admin_menu');
 
 function mmc_admin_init() {
     add_action('admin_post_mmc_save_settings', 'mmc_handle_save_settings');
-    add_action('admin_post_mmc_connect', 'mmc_handle_connect');
     add_action('admin_post_mmc_disconnect', 'mmc_handle_disconnect');
 }
 add_action('admin_init', 'mmc_admin_init');
@@ -330,18 +329,12 @@ function mmc_render_settings_page() {
                         <p class="description">The URL of your Migration Master app, for example <code>https://migrationmaster.online</code>.</p>
                     </td>
                 </tr>
-                <tr>
-                    <th scope="row"><label for="connection_token">Connection Token</label></th>
-                    <td>
-                        <input name="connection_token" id="connection_token" type="text" class="regular-text" value="<?php echo esc_attr($settings['connection_token']); ?>" />
-                        <p class="description">Paste the connector token generated from the app dashboard.</p>
-                    </td>
-                </tr>
             </table>
 
+            <p><em>The connector token is applied automatically when you download this plugin from the Migration Master dashboard - you don't need to paste it.</em></p>
+
             <p class="submit">
-                <button type="submit" class="button button-secondary">Save Settings</button>
-                <button type="submit" class="button button-primary" name="mmc_action" value="connect">Connect to App</button>
+                <button type="submit" class="button button-primary">Save &amp; Connect</button>
             </p>
         </form>
 
@@ -379,7 +372,6 @@ function mmc_handle_save_settings() {
 
     $settings = mmc_get_settings();
     $settings['app_url'] = mmc_normalize_url(wp_unslash($_POST['app_url'] ?? $settings['app_url']));
-    $settings['connection_token'] = sanitize_text_field(wp_unslash($_POST['connection_token'] ?? $settings['connection_token']));
     $settings['site_name'] = get_bloginfo('name');
     $settings['site_url'] = home_url('/');
     $settings['rest_url'] = rest_url();
@@ -390,13 +382,9 @@ function mmc_handle_save_settings() {
 
     update_option(MMC_OPTION_KEY, $settings);
 
-    if (isset($_POST['mmc_action']) && $_POST['mmc_action'] === 'connect') {
-        mmc_handle_connect();
-        return;
-    }
-
-    wp_safe_redirect(admin_url('options-general.php?page=migration-master-connector&updated=1'));
-    exit;
+    // The merged button always re-attempts the handshake so the page reflects
+    // the latest connection status after every save, not just the first one.
+    mmc_handle_connect();
 }
 
 function mmc_handle_connect() {
