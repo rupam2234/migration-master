@@ -57,10 +57,17 @@ export async function POST(req: NextRequest) {
       [shopDomain, user.id],
     );
 
-    if (legacyConnection?.length) {
+    if (legacyConnection?.length || reverseConnection?.length) {
+      // Deleting a project must also delete its Shopify session, so the app
+      // cannot keep working after the project is gone. This applies to the
+      // outbound flow (legacy shopify_connections rows) and the reverse flow
+      // (migration_connections rows) alike.
       await pool.query(`DELETE FROM shopify."Session" WHERE shop = $1`, [
         shopDomain,
       ]);
+    }
+
+    if (legacyConnection?.length) {
       await pool.query(
         `DELETE FROM shopify_connections WHERE shop_domain = $1 AND user_id = $2`,
         [shopDomain, user.id],
