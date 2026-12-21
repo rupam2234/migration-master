@@ -24,6 +24,7 @@ import styles from "./style.module.css";
 
 import { Container, Footer, Header } from "@/components";
 import { calculateTieredEstimate, TIERED_PRICING } from "@/lib/pricing/tiered";
+import { FAQS } from "@/lib/faq";
 
 const PLATFORMS = [
   { id: "shopify", name: "Shopify" },
@@ -127,41 +128,6 @@ const WHAT_MOVES = [
   },
 ];
 
-const FAQS = [
-  {
-    q: "How do I migrate my store's content to another platform?",
-    a: "You connect your store, then fetch whichever content types you need — Products, Orders, Pages, Blogs, Articles, or Images — from separate cards on the dashboard. Review the itemized manifest for each, then export. You import the resulting files through your destination platform's native import tool.",
-  },
-  {
-    q: "Will I lose my SEO rankings when I migrate?",
-    a: "Migrating content correctly is most of the battle: keeping original page and post slugs, preserving alt text on images, and mapping categories cleanly all help search engines recognize the moved content. You'll still want to set up redirects from old URLs to their new equivalents if the URL structure changes.",
-  },
-  {
-    q: "What file format does my new platform need?",
-    a: "It depends on the destination — for example, WordPress's built-in importer reads a WXR (WordPress eXtended RSS) file. Rather than copying content by hand, we package your export into the format your destination platform's native importer expects, so everything comes in through its normal import screen.",
-  },
-  {
-    q: "Can I migrate just my blog and keep my store where it is?",
-    a: "Yes. Many stores keep checkout on their current platform and move only the content side — blog, pages, and media library — over. You only pay for the items you actually export.",
-  },
-  {
-    q: "How long does a migration take?",
-    a: "Generating the export files is typically fast, even for large catalogs, since the work is mostly automated. The import itself depends on your new host's limits, which is why large exports are split into smaller chunked files rather than one giant one.",
-  },
-  {
-    q: "Do you migrate products and orders too?",
-    a: "Yes. Products export with titles, descriptions, prices, stock, and images; orders export with order history, line items, and customer details. Both come through as import-ready files for your destination platform, so they land alongside your pages and blog content in one pass.",
-  },
-  {
-    q: "Do I need a separate CSV importer for products?",
-    a: "No — for WordPress destinations, skip the WooCommerce products (CSV) option and use the WordPress importer under Tools → Import instead; it reads the files we generate and handles pages, blogs, products, and orders in the same pass. Other destination platforms use their own native importer the same way.",
-  },
-  {
-    q: "Which platforms are supported?",
-    a: "Shopify to WordPress and WordPress to Shopify are both live. Other routes — Wix, WooCommerce as a source, and BigCommerce — are in progress. If you need one that isn't live yet, email support and we'll let you know when it ships.",
-  },
-];
-
 const NAV_ITEMS = [
   { link: "/blog", title: "Guides" },
   { link: "#how-it-works", title: "How it works" },
@@ -234,13 +200,14 @@ export default function Main() {
               Move your store between{" "}
               <span className={styles["mm-accent"]}>
                 Shopify and WooCommerce
-              </span>{" "}
-              with less manual work
+              </span>
+              , Seamlessly
             </h1>
             <p className={styles["mm-sub"]}>
-              Prepare your store data for migration in either direction. Move
-              products, orders, customers, pages, blogs, images and collections
-              with a more organised workflow.
+              Shopify to WordPress and WordPress to Shopify migration — move
+              products, orders, customers, pages, blogs, images, and collections
+              between Shopify and WordPress (WooCommerce) in either direction,
+              without broken links or lost SEO.
             </p>
 
             <p className={styles["mm-eyebrow"]} style={{ marginBottom: 8 }}>
@@ -458,10 +425,11 @@ export default function Main() {
               What moves between platforms
             </h2>
             <p className={styles["mm-section-lede"]}>
-              Your store data is organized into structured, destination-ready
-              files, designed to work with the platform&apos;s supported import
-              process. Each file is prepared to make transferring your existing
-              store information simpler, with less manual editing and re-entry.
+              Whether you&apos;re migrating Shopify to WordPress (WooCommerce)
+              or WordPress to Shopify, your store data moves as structured,
+              destination-ready files that work with the platform&apos;s
+              supported import process. Each file is prepared to make the
+              transfer simpler, with less manual editing and re-entry.
             </p>
             <div className={styles["mm-grid-4"]}>
               {WHAT_MOVES.map((item) => {

@@ -1,11 +1,68 @@
 import { Main } from "../index";
+import { SITE_URL } from "@/lib/site";
+import { FAQS } from "@/lib/faq";
+
+const HOMEPAGE_DESCRIPTION =
+  "Shopify to WordPress (WooCommerce) and WordPress to Shopify migration — products, orders, customers, pages, blogs, and media, without broken links or lost SEO.";
+
+const HOMEPAGE_TITLE =
+  "WordPress to Shopify & WooCommerce Migration Tool | Migration Master";
+
+const softwareApplicationLd = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Migration Master",
+  url: SITE_URL,
+  description: HOMEPAGE_DESCRIPTION,
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web",
+};
+
+const faqPageLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQS.map((item) => ({
+    "@type": "Question",
+    name: item.q,
+    acceptedAnswer: {
+      "@type": "Answer",
+      text: item.a,
+    },
+  })),
+};
 
 export const metadata = {
-  title: "Migration Master | Website & Store Migration Tool",
-  description:
-    "Prepare itemized, import-ready files for your products, customers, orders, pages, blogs, and media library. Migrate your website and store between platforms like Shopify and WordPress without broken links, missing images, or lost SEO.",
+  title: HOMEPAGE_TITLE,
+  description: HOMEPAGE_DESCRIPTION,
+  alternates: { canonical: "/" },
+  robots: { index: true, follow: true },
+  openGraph: {
+    title: HOMEPAGE_TITLE,
+    description: HOMEPAGE_DESCRIPTION,
+    url: "/",
+    siteName: "Migration Master",
+    type: "website",
+    images: ["/images/migration-master-opengraph-image.png"],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: HOMEPAGE_TITLE,
+    description: HOMEPAGE_DESCRIPTION,
+  },
 };
 
 export default function Home() {
-  return <Main />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareApplicationLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqPageLd) }}
+      />
+      <Main />
+    </>
+  );
 }
