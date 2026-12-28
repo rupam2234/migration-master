@@ -27,9 +27,9 @@ jobs:
           node-version: 20
 
       # The cleanup script only needs the Neon serverless driver; skip the
-      # full npm ci (Next.js, React, etc.) to keep this job fast.
+      # full pnpm install (Next.js, React, etc.) to keep this job fast.
       - name: Install Neon serverless driver only
-        run: npm install @neondatabase/serverless --no-save
+        run: pnpm add @neondatabase/serverless
 
       - name: Verify production database target
         env:

@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     const data = await getWpSettings(domain);
 
     return NextResponse.json({ data }, { status: 200 });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { message: "Something went wrong" },
       { status: 500 },

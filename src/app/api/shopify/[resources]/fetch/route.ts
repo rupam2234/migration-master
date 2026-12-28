@@ -1127,7 +1127,7 @@ export async function GET(
     );
 
     return NextResponse.json(allNodes);
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
       { message: "Something went wrong" },
       { status: 500 },
