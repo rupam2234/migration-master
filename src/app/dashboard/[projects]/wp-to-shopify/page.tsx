@@ -391,6 +391,15 @@ export default function WpToShopifyDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <EstimateStrip
+            totalCredits={totalCredits}
+            loading={estimatesLoading}
+            refreshing={estimatesRefreshing}
+            partial={estimatesPartial}
+            stale={stale}
+            onRefresh={refresh}
+          />
+
           <ConnectionChip
             label="WordPress Source"
             status={wpStatus}
@@ -505,15 +514,6 @@ export default function WpToShopifyDashboard() {
           </span>
         </p>
       )}
-
-      <EstimateStrip
-        totalCredits={totalCredits}
-        loading={estimatesLoading}
-        refreshing={estimatesRefreshing}
-        partial={estimatesPartial}
-        stale={stale}
-        onRefresh={refresh}
-      />
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {[...MMC_RESOURCES, ...WOO_RESOURCES].map((assetType) => {
