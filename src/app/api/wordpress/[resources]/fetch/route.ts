@@ -26,6 +26,8 @@ const WOO_RESOURCE_SET = new Set([
 export async function GET(req: NextRequest) {
   const projectName = req.headers.get("x-projectName");
   const resource = req.headers.get("asset") as WordPressResource;
+  const page = req.nextUrl.searchParams.get("page");
+  const perPage = req.nextUrl.searchParams.get("per_page");
 
   const { user, error } = await requireUser();
   if (error) return error;
@@ -77,6 +79,10 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const ITEM_PER_PAGE = perPage ? parseInt(perPage, 10) : 50;
+    const START_PAGE = page ? parseInt(page, 10) : 1;
+    const MAX_PAGES = page ? 1 : 0;
+
     if (WOO_RESOURCE_SET.has(resource)) {
       const consumerKey = row?.source_credentials?.wooConsumerKey;
       const consumerSecret = row?.source_credentials?.wooConsumerSecret;
@@ -91,9 +97,11 @@ export async function GET(req: NextRequest) {
       const assetResults = await fetchWooItems(
         resource,
         domain,
-        50,
+        ITEM_PER_PAGE,
         consumerKey,
         consumerSecret,
+        START_PAGE,
+        MAX_PAGES,
       );
 
       if (!assetResults) {
@@ -106,7 +114,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(assetResults, { status: 200 });
     }
 
-    const assetResults = await fetchItems(resource, domain, 50, token);
+    const assetResults = await fetchItems(
+      resource,
+      domain,
+      ITEM_PER_PAGE,
+      token,
+      START_PAGE,
+      MAX_PAGES,
+    );
 
     if (!assetResults) {
       return NextResponse.json(
@@ -129,6 +144,8 @@ async function fetchItems(
   domain: string,
   ITEM_PER_PAGE: number = 50,
   token: string,
+  startPage: number = 1,
+  maxPages: number = 0,
 ) {
   if (!resource || !domain) return null;
 
@@ -147,7 +164,7 @@ async function fetchItems(
   };
 
   try {
-    return await fetchAllPages<any>(async (page) => {
+    const fetchPage = async (page: number) => {
       const res = await fetch(buildUrl(page), {
         headers: { "X-Migration-Master-Token": token },
       });
@@ -161,7 +178,24 @@ async function fetchItems(
         items: data.items,
         totalPages: data.pagination?.total_pages ?? 1,
       };
-    });
+    };
+
+    // When maxPages is 0, fetch all pages (backward compatible).
+    // Otherwise fetch from startPage for at most maxPages pages.
+    if (maxPages > 0) {
+      const first = await fetchPage(startPage);
+      return {
+        items: first.items,
+        pagination: {
+          page: startPage,
+          per_page: ITEM_PER_PAGE,
+          total: first.items.length,
+          total_pages: first.totalPages,
+        },
+      };
+    }
+
+    return await fetchAllPages<any>(fetchPage);
   } catch (error: any) {
     console.error(error.message);
     return null;
@@ -174,13 +208,15 @@ async function fetchWooItems(
   ITEM_PER_PAGE: number,
   consumerKey: string,
   consumerSecret: string,
+  startPage: number = 1,
+  maxPages: number = 0,
 ) {
   const basicAuth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString(
     "base64",
   );
 
   try {
-    return await fetchAllPages<any>(async (page) => {
+    const fetchPage = async (page: number) => {
       const url = `https://${domain}/wp-json/wc/v3/${resource}?page=${page}&per_page=${ITEM_PER_PAGE}`;
       const res = await fetch(url, {
         headers: { Authorization: `Basic ${basicAuth}` },
@@ -196,7 +232,24 @@ async function fetchWooItems(
         items,
         totalPages: Number(res.headers.get("X-WP-TotalPages")) || 1,
       };
-    });
+    };
+
+    // When maxPages is 0, fetch all pages (backward compatible).
+    // Otherwise fetch from startPage for at most maxPages pages.
+    if (maxPages > 0) {
+      const first = await fetchPage(startPage);
+      return {
+        items: first.items,
+        pagination: {
+          page: startPage,
+          per_page: ITEM_PER_PAGE,
+          total: first.items.length,
+          total_pages: first.totalPages,
+        },
+      };
+    }
+
+    return await fetchAllPages<any>(fetchPage);
   } catch (error: any) {
     console.error(error.message);
     return null;

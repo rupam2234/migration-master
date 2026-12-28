@@ -27,7 +27,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { cachedData, cleanExpiredCache } from "@/lib/cache";
+import { cleanExpiredCache } from "@/lib/cache";
 import { AssetCard } from "@/components/asset-card";
 import { EstimateStrip } from "@/components/estimate-strip";
 import { GlobalLoader } from "@/components";
@@ -168,6 +168,14 @@ export default function WpToShopifyDashboard() {
   const [shopifyChecking, setShopifyChecking] = useState<boolean>(true);
   const [shopifyConnection, setShopifyConnection] =
     useState<ShopifyImportConnection | null>(null);
+  /** Tracks total available count per resource for batched fetch progress. */
+  const [resourceMeta, setResourceMeta] = useState<
+    Record<string, { total: number; loaded: number }>
+  >({});
+  /** Tracks per-page progress during batched fetch. */
+  const [resourceProgress, setResourceProgress] = useState<
+    Record<string, { current: number; total: number } | null>
+  >({});
 
   useEffect(() => {
     cleanExpiredCache({ prefix: "wp-cache:", session_Storage: true });
@@ -323,39 +331,83 @@ export default function WpToShopifyDashboard() {
   async function fetchResource(resource: WordPressResource) {
     if (!activeProject) return false;
 
-    async function fetchFromApi(project: string, res: WordPressResource) {
-      const response = await fetch(`/api/wordpress/${res}/fetch`, {
-        headers: {
-          "x-projectName": project,
-          asset: res,
+    const fetchPage = async (page: number, perPage = 50) => {
+      const response = await fetch(
+        `/api/wordpress/${resource}/fetch?page=${page}&per_page=${perPage}`,
+        {
+          headers: {
+            "x-projectName": activeProject,
+            asset: resource,
+          },
         },
-      });
+      );
 
       if (!response.ok) {
-        throw new Error(`Failed to fetch ${res}`);
+        throw new Error(`Failed to fetch ${resource} page ${page}`);
       }
 
-      return response.json() as Promise<any[]>;
-    }
+      return response.json() as Promise<{
+        items: any[];
+        pagination: { page: number; per_page: number; total: number; total_pages: number };
+      }>;
+    };
 
     try {
-      const { response: items } = await cachedData<
-        any[],
-        [string, WordPressResource]
-      >({
-        key: `wp-cache:${activeProject}:${resource}`,
-        fn: fetchFromApi,
-        args: [activeProject, resource],
-        ttl: 10 * 60 * 1000,
-        session_Storage: true,
-        useCache: true,
-        useCrypto: resource === "customers" || resource === "orders",
-      });
+      // Fetch page 1 first for immediate feedback.
+      const first = await fetchPage(1, 50);
 
       setWordPressData((prev) => ({
         ...prev,
-        [resource]: items,
+        [resource]: first.items,
       }));
+
+      setResourceMeta((prev) => ({
+        ...prev,
+        [resource]: {
+          total: first.pagination.total,
+          loaded: first.items.length,
+        },
+      }));
+
+      // Background-fetch remaining pages in bounded batches.
+      const totalPages = first.pagination.total_pages;
+      if (totalPages > 1) {
+        setResourceProgress((prev) => ({
+          ...prev,
+          [resource]: { current: 1, total: totalPages },
+        }));
+        void (async () => {
+          const loadedItems: any[] = [...first.items];
+          for (let page = 2; page <= totalPages; page += 1) {
+            try {
+              setResourceProgress((prev) => ({
+                ...prev,
+                [resource]: { current: page, total: totalPages },
+              }));
+              const next = await fetchPage(page, 50);
+              loadedItems.push(...next.items);
+              setWordPressData((prev) => ({
+                ...prev,
+                [resource]: loadedItems,
+              }));
+              setResourceMeta((prev) => ({
+                ...prev,
+                [resource]: {
+                  total: first.pagination.total,
+                  loaded: loadedItems.length,
+                },
+              }));
+            } catch (err) {
+              console.error(`Failed to fetch ${resource} page ${page}:`, err);
+              break;
+            }
+          }
+          setResourceProgress((prev) => ({
+            ...prev,
+            [resource]: null,
+          }));
+        })();
+      }
 
       return true;
     } catch (error) {
@@ -520,6 +572,7 @@ export default function WpToShopifyDashboard() {
           const type = assetType.toLocaleLowerCase() as WordPressResource;
           const config = WORDPRESS_RESOURCE_CONFIG[type];
           const count = (wordPressData[assetType] as any[]).length;
+          const meta = resourceMeta[assetType];
           const entry = estimateFor(assetType);
 
           return (
@@ -531,6 +584,8 @@ export default function WpToShopifyDashboard() {
               icon={config.icon}
               accent={config.accent}
               count={count}
+              totalCount={meta?.total ?? null}
+              fetchProgress={resourceProgress[assetType] ?? null}
               activeProject={activeProject}
               fetchResource={fetchResource}
               estimate={entry}
@@ -550,6 +605,8 @@ function WpAssetCard({
   icon: Icon,
   accent,
   count,
+  totalCount,
+  fetchProgress,
   activeProject,
   fetchResource,
   estimate,
@@ -561,6 +618,8 @@ function WpAssetCard({
   icon: ElementType;
   accent: string;
   count: number;
+  totalCount?: number | null;
+  fetchProgress?: { current: number; total: number } | null;
   activeProject: string;
   fetchResource: (resource: WordPressResource) => Promise<boolean>;
   estimate: (ResourceEstimate & { isFree: boolean }) | null;
@@ -578,11 +637,16 @@ function WpAssetCard({
       )}
       accent={accent}
       count={assetLoading ? null : count}
+      totalCount={assetLoading ? null : totalCount}
+      fetchProgress={fetchProgress}
       isLoading={assetLoading}
       onFetch={async () => {
         setAssetLoading(true);
-        const done = await fetchResource(type);
-        if (done) setAssetLoading(false);
+        try {
+          await fetchResource(type);
+        } finally {
+          setAssetLoading(false);
+        }
       }}
       exportHref={`/dashboard/${encodeURIComponent(activeProject)}/export/${WORDPRESS_RESOURCE_CONFIG[type].type}`}
       estimate={estimate}

@@ -6,6 +6,7 @@ import {
   CircleDashedIcon,
   LoaderIcon,
   PlayIcon,
+  PlusIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -33,6 +34,14 @@ type Preflight = {
     blogs: number;
     savedLocationOk: boolean;
     savedBlogOk: boolean;
+  };
+  /** Credit quote for the valid selection, returned by the preflight route. */
+  credits?: {
+    selected: number;
+    alreadyOwned: number;
+    billable: number;
+    balance: number;
+    affordable: boolean;
   };
 };
 
@@ -786,6 +795,13 @@ export function ShopifyDirectImportPanel({
   const checking = busy || preflightBusy;
   const shopifyReady = preflight?.shopify?.ready ?? true;
   const shopifyReasons = preflight?.shopify?.reasons ?? [];
+  const creditsNeeded = preflight?.credits?.billable ?? 0;
+  const creditsAlreadyOwned = preflight?.credits?.alreadyOwned ?? 0;
+  const creditsBalance = preflight?.credits?.balance ?? 0;
+  const creditShortfall = Math.max(0, creditsNeeded - creditsBalance);
+  const creditsAffordable = preflight?.credits?.affordable ?? true;
+  const creditsBlocked = creditsNeeded > 0 && !creditsAffordable;
+
   const canImport = Boolean(
     preflight &&
     shopifyReady &&
@@ -793,7 +809,8 @@ export function ShopifyDirectImportPanel({
     !(resource.requiresBlog && !blogId) &&
     !checking &&
     !submitting &&
-    !running,
+    !running &&
+    creditsAffordable,
   );
 
   return (
@@ -886,6 +903,15 @@ export function ShopifyDirectImportPanel({
               loading={submitting || running}
             />
           </Button>
+        ) : creditsBlocked ? (
+          <Button
+            size="sm"
+            onClick={() => void loadPreflight()}
+            disabled={checking || submitting || running}
+          >
+            <PlusIcon className="mr-2 h-3.5 w-3.5" />
+            Buy {creditShortfall} credits
+          </Button>
         ) : canImport ? (
           <Button
             size="sm"
@@ -944,6 +970,20 @@ export function ShopifyDirectImportPanel({
           <span>{preflight.counts.valid} ready</span>
           <span>{preflight.counts.invalid} blocked</span>
           <span>{selectedIds.length} selected</span>
+          {creditsNeeded > 0 && (
+            <span
+              className={
+                creditsAffordable
+                  ? "text-emerald-600"
+                  : "text-amber-600"
+              }
+            >
+              {creditsNeeded} credits needed
+              {creditsAlreadyOwned > 0 && (
+                <span className="text-muted-foreground/60"> ({creditsAlreadyOwned} free)</span>
+              )}
+            </span>
+          )}
           {preflight.shopify && (
             <span
               className={

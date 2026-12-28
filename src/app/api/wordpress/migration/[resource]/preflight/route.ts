@@ -4,6 +4,7 @@ import {
   invalidateImportCatalog,
   runResourcePreflight,
 } from "@/lib/import-catalog";
+import { previewImportCredits } from "@/lib/import-credits";
 import { getImportResource } from "@/lib/import-resources";
 import {
   listShopifyBlogs,
@@ -76,8 +77,20 @@ export async function GET(
     // Shopify-side readiness for the direct-import direction.
     const shopify = await getShopifyReadiness(user.id, projectName, resource);
 
+    // Quote credits for every valid record so the UI can show "Buy X Credits"
+    // during preflight instead of only at submit time.
+    const validSourceIds = summary.records
+      .filter((r) => r.valid)
+      .map((r) => r.sourceId);
+    const credits = await previewImportCredits({
+      userId: user.id,
+      project: projectName,
+      itemIds: validSourceIds,
+      resource: resource.key,
+    });
+
     return NextResponse.json(
-      { ...summary, shopify },
+      { ...summary, shopify, credits },
       {
         headers: { "Cache-Control": "no-store" },
       },

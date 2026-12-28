@@ -94,10 +94,25 @@ export async function cachedData<T, M extends any[] = []>({
   };
 
   // set new cache
+  const serialized = JSON.stringify(payload);
+
+  // Browser sessionStorage is typically capped at ~5–10 MB. Never crash on a
+  // large payload — skip persistence for oversized data and return fresh
+  // results instead. The caller still gets `response` for the current session.
+  const SESSION_STORAGE_BUDGET_BYTES = 4_500_000; // ~4.5 MB safety margin
+  if (serialized.length > SESSION_STORAGE_BUDGET_BYTES) {
+    console.warn(
+      `Cache write skipped: ${Math.round(serialized.length / 1024 / 1024)} MB ` +
+        `exceeds sessionStorage budget for key "${key}"`,
+    );
+    return { response, isCached: false };
+  }
+
   try {
-    storage.setItem(key, JSON.stringify(payload));
+    storage.setItem(key, serialized);
   } catch (e) {
-    console.warn("Cache write failed:", e);
+    console.warn(`Cache write failed for ${key}:`, e);
+    return { response, isCached: false };
   }
 
   // retrun the new data

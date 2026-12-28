@@ -12,7 +12,6 @@ import {
   requiresScope,
   scopeStorageKey,
 } from "@/lib/sharedResources";
-import { cachedData } from "@/lib/cache";
 import { AssetCard } from "@/components/asset-card";
 import { EstimateStrip } from "@/components/estimate-strip";
 import { GlobalLoader } from "@/components";
@@ -22,6 +21,14 @@ import { isBulkImageResource } from "@/lib/estimate-utils";
 export default function ShopifyToWpDashboard() {
   const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({});
   const [blogIdInputs, setBlogIdInputs] = useState<Record<string, string>>({});
+  /** Tracks total available count per resource for batched fetch progress. */
+  const [resourceMeta, setResourceMeta] = useState<
+    Record<string, { total: number; loaded: number }>
+  >({});
+  /** Tracks per-page progress during batched fetch. */
+  const [resourceProgress, setResourceProgress] = useState<
+    Record<string, { current: number; total: number } | null>
+  >({});
   const { activeProject, shopifyData, setShopifyData } = useProjectContext();
   const {
     estimates,
@@ -58,58 +65,96 @@ export default function ShopifyToWpDashboard() {
       sessionStorage.setItem(scopeStorageKey(activeProject, type), post_id);
     }
 
-    setLoadingMap((prev) => ({
-      ...prev,
-      [type]: true,
-    }));
+    setLoadingMap((prev) => ({ ...prev, [type]: true }));
+
+    const resourceValue = ResourceTypes[type];
+    const shopParam = encodeURIComponent(activeProject);
+    const blogParam = post_id ? `&blogId=${encodeURIComponent(post_id)}` : "";
+    const baseEndpoint = `/api/shopify/${resourceValue}/fetch?shop=${shopParam}${blogParam}`;
+
+    const fetchPage = async (cursor?: string, pageSize = 50) => {
+      const url = cursor
+        ? `${baseEndpoint}&cursor=${encodeURIComponent(cursor)}&page_size=${pageSize}`
+        : `${baseEndpoint}&page_size=${pageSize}`;
+
+      const res = await fetch(url);
+
+      if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        throw new Error(error?.message || `Failed to fetch ${resourceValue}`);
+      }
+
+      return res.json() as Promise<{
+        items: any[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      }>;
+    };
 
     try {
-      const { response: items } = await cachedData<
-        any[],
-        [string, ResourceKey]
-      >({
-        fn: async () => {
-          const resourceValue = ResourceTypes[type];
-          const endpoint = post_id
-            ? `/api/shopify/${resourceValue}/fetch?shop=${encodeURIComponent(
-                activeProject,
-              )}&blogId=${encodeURIComponent(post_id)}`
-            : `/api/shopify/${resourceValue}/fetch?shop=${encodeURIComponent(
-                activeProject,
-              )}`;
+      // Fetch page 1 first for immediate feedback.
+      const first = await fetchPage(undefined, 50);
 
-          const res = await fetch(endpoint);
+      setShopifyData((prev) => ({ ...prev, [type]: first.items }));
 
-          if (!res.ok) {
-            const error = await res.json().catch(() => null);
-            throw new Error(
-              error?.message || `Failed to fetch ${resourceValue}`,
-            );
-          }
-
-          return res.json() as Promise<any[]>;
-        },
-        key: `shopif_asset_cache:${activeProject}-${type}`,
-        session_Storage: true,
-        ttl: 10 * 60 * 1000,
-        args: [activeProject, type],
-        useCache: true,
-      });
-
-      setShopifyData((prev) => ({
+      setResourceMeta((prev) => ({
         ...prev,
-        [type]: items,
+        [type]: {
+          total: first.items.length,
+          loaded: first.items.length,
+        },
       }));
+
+      // Track total pages as best estimate (Shopify uses cursors, not page numbers).
+      let pageCount = 1;
+
+      if (first.pageInfo.hasNextPage && first.pageInfo.endCursor) {
+        setResourceProgress((prev) => ({
+          ...prev,
+          [type]: { current: 1, total: pageCount },
+        }));
+      }
+
+      // Background-fetch remaining pages using cursors.
+      if (first.pageInfo.hasNextPage && first.pageInfo.endCursor) {
+        void (async () => {
+          const loadedItems: any[] = [...first.items];
+          let cursor = first.pageInfo.endCursor;
+          while (cursor) {
+            try {
+              pageCount += 1;
+              setResourceProgress((prev) => ({
+                ...prev,
+                [type]: { current: pageCount, total: pageCount },
+              }));
+              const next = await fetchPage(cursor, 50);
+              loadedItems.push(...next.items);
+              setShopifyData((prev) => ({ ...prev, [type]: loadedItems }));
+              setResourceMeta((prev) => ({
+                ...prev,
+                [type]: {
+                  total: loadedItems.length,
+                  loaded: loadedItems.length,
+                },
+              }));
+              if (!next.pageInfo.hasNextPage || !next.pageInfo.endCursor) break;
+              cursor = next.pageInfo.endCursor;
+            } catch (err) {
+              console.error(`Failed to fetch ${resourceValue} next page:`, err);
+              break;
+            }
+          }
+          setResourceProgress((prev) => ({
+            ...prev,
+            [type]: null,
+          }));
+        })();
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : `Failed to fetch ${type} data`;
-
       console.error(message);
     } finally {
-      setLoadingMap((prev) => ({
-        ...prev,
-        [type]: false,
-      }));
+      setLoadingMap((prev) => ({ ...prev, [type]: false }));
     }
   }
 
@@ -163,6 +208,7 @@ export default function ShopifyToWpDashboard() {
           const data = shopifyData[type] || [];
           const isLoading = loadingMap[type];
           const blogIdValue = blogIdInputs[type] || "";
+          const meta = resourceMeta[type];
 
           return (
             <AssetCard
@@ -173,6 +219,8 @@ export default function ShopifyToWpDashboard() {
               icon={config.icon as React.ComponentType<{ className?: string }>}
               accent={config.accent}
               count={isLoading ? null : (data as any[]).length}
+              totalCount={meta?.total ?? null}
+              fetchProgress={resourceProgress[type] ?? null}
               isLoading={isLoading}
               onFetch={getResources}
               scoped={requiresScope(type)}
