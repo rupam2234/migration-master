@@ -34,6 +34,10 @@ interface AssetCardProps<TType extends string = string> {
   estimate?: (ResourceEstimate & { isFree: boolean }) | null;
   /** True while the shared estimate request is still in flight. */
   estimateLoading?: boolean;
+  /** True while background pages are still being fetched after page 1 loaded. */
+  fetchProgress?: { current: number; total: number } | null;
+  /** Total available items (when known), used for "X of Y loaded" text. */
+  totalCount?: number | null;
 }
 
 export function AssetCard<TType extends string = string>({
@@ -51,6 +55,8 @@ export function AssetCard<TType extends string = string>({
   exportHref,
   estimate = null,
   estimateLoading = false,
+  fetchProgress = null,
+  totalCount = null,
 }: AssetCardProps<TType>) {
   const hasData = !isLoading && count !== null && count > 0;
 
@@ -93,13 +99,37 @@ export function AssetCard<TType extends string = string>({
       <CardFooter className="flex items-center justify-between pt-2">
         <div className="flex flex-col gap-0.5">
           {isLoading ? (
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-3 w-16 rounded" />
-              <Skeleton className="h-3 w-12 rounded" />
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-3 w-16 rounded" />
+                <Skeleton className="h-3 w-12 rounded" />
+              </div>
+            </div>
+          ) : fetchProgress ? (
+            <div className="flex flex-col gap-1">
+              {count !== null ? (
+                <span className="text-xs font-medium text-foreground/80">
+                  {count} item{count === 1 ? "" : "s"} loaded
+                  {totalCount !== null &&
+                  totalCount !== undefined &&
+                  totalCount > count ? (
+                    <span className="text-muted-foreground/60">
+                      of {totalCount.toLocaleString()}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
             </div>
           ) : count !== null ? (
             <span className="text-xs font-medium text-foreground/80">
               {count} item{count === 1 ? "" : "s"} loaded
+              {totalCount !== null &&
+              totalCount !== undefined &&
+              totalCount > count ? (
+                <span className="text-muted-foreground/60">
+                  of {totalCount.toLocaleString()}
+                </span>
+              ) : null}
             </span>
           ) : (
             <span className="text-xs text-muted-foreground">No data yet</span>
@@ -157,12 +187,20 @@ export function AssetCard<TType extends string = string>({
             onClick={() => onFetch(type, scoped ? blogIdValue : undefined)}
             variant="outline"
             size="sm"
-            loading={isLoading}
-            disabled={isLoading || (scoped && !blogIdValue?.trim())}
+            loading={isLoading || !!fetchProgress}
+            disabled={
+              isLoading || !!fetchProgress || (scoped && !blogIdValue?.trim())
+            }
             className="h-8 px-3 text-xs"
           >
-            {isLoading ? (
-              "Loading..."
+            {isLoading || !!fetchProgress ? (
+              fetchProgress ? (
+                <>
+                  Fetching page {fetchProgress.current} of {fetchProgress.total}
+                </>
+              ) : (
+                "Loading..."
+              )
             ) : (
               <>
                 Fetch

@@ -1,4 +1,4 @@
-import { revalidateTag, unstable_cache } from "next/cache";
+import { revalidateTag } from "next/cache";
 import { fetchAllPages } from "./api";
 import { getImportResource, type ImportResourceKey } from "./import-resources";
 import {
@@ -182,17 +182,16 @@ export async function runResourcePreflight(
   };
 }
 
-/** The raw source records for a resource, cached for an hour. */
-export function getImportCatalog(
+/** The raw source records for a resource, fetched fresh each time.
+ *
+ * The catalogue can easily exceed Next.js' 2MB per-item data-cache limit
+ * (a large store's article dump is several megabytes), so it must not be
+ * wrapped in `unstable_cache`. Re-fetching is slower than a cache hit, but
+ * it never crashes — which is what matters for preflight and import.
+ */
+export async function getImportCatalog(
   connection: SourceConnection,
   resource: ImportResourceKey,
 ): Promise<unknown[]> {
-  return unstable_cache(
-    () => fetchResource(connection, resource),
-    ["wp-import-catalog-v1", connection.id, resource],
-    {
-      revalidate: 60 * 60,
-      tags: [`${CATALOG_TAG}:${connection.id}:${resource}`],
-    },
-  )();
+  return fetchResource(connection, resource);
 }

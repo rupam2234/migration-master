@@ -39,9 +39,9 @@ const barlow = Barlow_Condensed({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Migration Master",
+  title: "Migration Master | WordPress to Shopify Migration Tool",
   description:
-    "Prepare WordPress ready import files of your products, customers, orders, pages, blogs and media library from shopify store to significantly reduce migration time and configuration required. Avoids broken links and images + preserve SEO.",
+    "Shopify to WordPress (WooCommerce) and WordPress to Shopify migration — products, orders, customers, pages, blogs, and media, without broken links or lost SEO.",
   creator: "FlipCraft Devs",
   publisher: "Migration Master",
   category: "WordPress",

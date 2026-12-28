@@ -876,6 +876,140 @@ async function fetchAllResources(
   return allNodes;
 }
 
+/**
+ * Fetches a single page of Shopify resources starting at the given cursor.
+ * Returns { items, pageInfo } for batched client-side fetching.
+ */
+async function fetchSinglePage(
+  resources: ShopifyResources,
+  shopDomain: string,
+  accessToken: string,
+  blogId?: string,
+  cursor?: string,
+  pageSize: number = 50,
+): Promise<{ items: any[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }> {
+  let json: any;
+  let edges: any[];
+  let pageInfo: {
+    hasNextPage: boolean;
+    endCursor: string | null;
+  };
+
+  if (resources === "single_article") {
+    if (!blogId) {
+      throw new Error("blogId is required");
+    }
+
+    json = await shopifyGraphQL({
+      accessToken: accessToken,
+      query: QUERY_MAP.single_article,
+      variables: {
+        id: blogId,
+      },
+      shopDomain: shopDomain,
+    });
+
+    const article = json.data?.article;
+
+    if (!article) {
+      throw new Error("Article not found");
+    }
+
+    return {
+      items: [{ ...article }],
+      pageInfo: { hasNextPage: false, endCursor: null },
+    };
+  } else if (resources === "articles") {
+    json = await shopifyGraphQL({
+      accessToken: accessToken,
+      query: QUERY_MAP.articles,
+      shopDomain: shopDomain,
+      variables: {
+        first: pageSize,
+        after: cursor || null,
+      },
+    });
+
+    edges = json.data.articles.edges;
+    pageInfo = json.data.articles.pageInfo;
+
+    return {
+      items: edges.map((edge: any) => {
+        const { blog, ...article } = edge.node;
+        return { ...article, blogId: blog?.id, blogTitle: blog?.title };
+      }),
+      pageInfo,
+    };
+  } else if (resources === "products") {
+    json = await shopifyGraphQL({
+      accessToken,
+      query: QUERY_MAP.products,
+      shopDomain,
+      variables: { first: pageSize, after: cursor || null },
+    });
+
+    edges = json.data.products.edges;
+    pageInfo = json.data.products.pageInfo;
+
+    return {
+      items: edges.map((edge: any) => {
+        const { images, variants, ...product } = edge.node;
+        return {
+          ...product,
+          images: images?.edges?.map((e: any) => e.node) ?? [],
+          variants: variants?.edges?.map((e: any) => e.node) ?? [],
+        };
+      }),
+      pageInfo,
+    };
+  } else if (resources === "images") {
+    json = await shopifyGraphQL({
+      accessToken: accessToken,
+      query: QUERY_MAP.images,
+      shopDomain,
+      variables: { first: pageSize, after: cursor || null },
+    });
+
+    edges = json.data.files.edges;
+    pageInfo = json.data.files.pageInfo;
+
+    return {
+      items: edges.map((edge: any) => edge.node),
+      pageInfo,
+    };
+  } else if (resources === "coupons") {
+    json = await shopifyGraphQL({
+      accessToken: accessToken,
+      query: QUERY_MAP.coupons,
+      shopDomain,
+      variables: { first: pageSize, after: cursor || null },
+    });
+
+    edges = json.data.discountNodes.edges;
+    pageInfo = json.data.discountNodes.pageInfo;
+
+    return {
+      items: edges.flatMap((edge: any) => normalizeCouponsFromDiscountNode(edge.node)),
+      pageInfo,
+    };
+  } else {
+    json = await shopifyGraphQL({
+      accessToken: accessToken,
+      query: QUERY_MAP[resources],
+      shopDomain,
+      variables: { first: pageSize, after: cursor || null },
+    });
+
+    edges = json.data[resources].edges;
+    pageInfo = json.data[resources].pageInfo;
+
+    return {
+      items: edges.map((edge: any) => edge.node),
+      pageInfo,
+    };
+  }
+}
+
 export async function GET(
   req: NextRequest,
   { params }: { params: { resources: ShopifyResources } }, // path params shopify/[resources]/route.ts
@@ -888,6 +1022,8 @@ export async function GET(
 
   const shopDomain = req.nextUrl.searchParams.get("shop");
   const blogId = req.nextUrl.searchParams.get("blogId");
+  const cursor = req.nextUrl.searchParams.get("cursor");
+  const pageSize = req.nextUrl.searchParams.get("page_size");
 
   if (!shopDomain) {
     return NextResponse.json(
@@ -967,6 +1103,22 @@ export async function GET(
         : `gid://shopify/Article/${blogId}`
       : undefined;
 
+    const PAGE_SIZE = pageSize ? parseInt(pageSize, 10) : 50;
+
+    // Batched mode: fetch a single page when cursor or page_size is provided.
+    // Otherwise fetch all pages (backward compatible).
+    if (cursor || pageSize) {
+      const result = await fetchSinglePage(
+        resources,
+        shopDomain,
+        accessToken,
+        normalizedBlogId,
+        cursor || undefined,
+        PAGE_SIZE,
+      );
+      return NextResponse.json(result, { status: 200 });
+    }
+
     const allNodes = await fetchAllResources(
       resources,
       shopDomain,
@@ -975,7 +1127,7 @@ export async function GET(
     );
 
     return NextResponse.json(allNodes);
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
       { message: "Something went wrong" },
       { status: 500 },
