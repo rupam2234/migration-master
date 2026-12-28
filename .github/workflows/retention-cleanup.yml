@@ -26,6 +26,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install pnpm
+        run: corepack enable pnpm
+
       # The cleanup script only needs the Neon serverless driver; skip the
       # full pnpm install (Next.js, React, etc.) to keep this job fast.
       - name: Install Neon serverless driver only
