@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Migration Master Connector
  * Description: Connects a WordPress source site to Migration Master and exposes authenticated export endpoints.
- * Version: 0.1.0
+ * Version: 0.1.1
  * Author: Migration Master
  * Text Domain: migration-master-connector
  */
@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MMC_VERSION', '0.1.0');
+define('MMC_VERSION', '0.1.1');
 define('MMC_OPTION_KEY', 'mmc_connector_settings');
 define('MMC_WOO_KEYS_OPTION', 'mmc_woo_api_keys');
 define('MMC_REST_NAMESPACE', 'migration-master/v1');
@@ -320,18 +320,6 @@ function mmc_render_settings_page() {
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width: 760px;">
             <?php wp_nonce_field('mmc_save_settings'); ?>
             <input type="hidden" name="action" value="mmc_save_settings" />
-
-            <table class="form-table" role="presentation">
-                <tr>
-                    <th scope="row"><label for="app_url">Migration Master App URL</label></th>
-                    <td>
-                        <input name="app_url" id="app_url" type="url" class="regular-text" value="<?php echo esc_attr($settings['app_url']); ?>" />
-                        <p class="description">The URL of your Migration Master app, for example <code>https://migrationmaster.online</code>.</p>
-                    </td>
-                </tr>
-            </table>
-
-            <p><em>The connector token is applied automatically when you download this plugin from the Migration Master dashboard - you don't need to paste it.</em></p>
 
             <p class="submit">
                 <button type="submit" class="button button-primary">Save &amp; Connect</button>
