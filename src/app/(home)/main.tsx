@@ -204,11 +204,10 @@ export default function Main() {
               , Seamlessly
             </h1>
             <p className={styles["mm-sub"]}>
-              Move your store between Shopify and WordPress (WooCommerce) with
-              ease. Migration Master helps you transfer products, orders,
-              customers, pages, blog posts, images, and collections in either
-              direction while keeping your links working and your SEO intact. No
-              starting from scratch, no unnecessary manual work.
+              Migration Master is a Shopify and WooCommerce (WordPress)
+              migration utility that moves your products, orders, customers,
+              collections, pages, blog posts, and images in either direction,
+              while keeping your links working and your SEO intact.
             </p>
 
             <p className={styles["mm-eyebrow"]} style={{ marginBottom: 8 }}>

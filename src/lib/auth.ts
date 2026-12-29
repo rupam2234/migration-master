@@ -8,6 +8,10 @@ export interface SessionUser {
 }
 
 // redis based session return for user
+//
+// Sliding expiration: every authenticated read re-sets the Redis TTL to
+// 60 minutes, so a user who keeps making requests stays logged in
+// indefinitely. Inactive users still expire after the TTL.
 export async function getCurrentUser(): Promise<SessionUser | null> {
   const sessionId = cookies().get("session")?.value;
 
@@ -17,6 +21,13 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   const sessionData = await redisClient.get(`session:${sessionId}`);
 
   if (!sessionData) return null;
+
+  // Slide the session TTL — best-effort, never breaks auth if Redis fails.
+  try {
+    await redisClient.set(`session:${sessionId}`, sessionData, { EX: 60 * 60 });
+  } catch {
+    // session is still valid for this request; expiry just won't slide
+  }
 
   const session = JSON.parse(sessionData);
 

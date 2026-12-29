@@ -3,10 +3,10 @@ import { SITE_URL } from "@/lib/site";
 import { FAQS } from "@/lib/faq";
 
 const HOMEPAGE_DESCRIPTION =
-  "Shopify to WordPress (WooCommerce) and WordPress to Shopify migration — products, orders, customers, pages, blogs, and media, without broken links or lost SEO.";
+  "Migration Master is a Shopify and WooCommerce migration utility that moves your products, orders, customers, collections, pages, blog posts, and images in either direction, while keeping your links working and your SEO intact.";
 
 const HOMEPAGE_TITLE =
-  "WordPress to Shopify & WooCommerce Migration Tool | Migration Master";
+  "Shopify ↔ WooCommerce Migration Tool | Migration Master";
 
 const softwareApplicationLd = {
   "@context": "https://schema.org",
@@ -56,7 +56,9 @@ export default function Home() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareApplicationLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(softwareApplicationLd),
+        }}
       />
       <script
         type="application/ld+json"
