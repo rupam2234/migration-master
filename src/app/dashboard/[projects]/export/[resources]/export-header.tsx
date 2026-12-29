@@ -84,11 +84,11 @@ export function ExportHeader({
               </span>
             )}
 
-            {requiredCredits > 0 && (
+            {/* {requiredCredits > 0 && (
               <span className="font-medium text-green-600">
                 · {requiredCredits} credits required
               </span>
-            )}
+            )} */}
           </div>
         </div>
       </div>

@@ -973,14 +973,15 @@ export function ShopifyDirectImportPanel({
           {creditsNeeded > 0 && (
             <span
               className={
-                creditsAffordable
-                  ? "text-emerald-600"
-                  : "text-amber-600"
+                creditsAffordable ? "text-emerald-600" : "text-amber-600"
               }
             >
-              {creditsNeeded} credits needed
+              {creditShortfall} credits needed
               {creditsAlreadyOwned > 0 && (
-                <span className="text-muted-foreground/60"> ({creditsAlreadyOwned} free)</span>
+                <span className="text-muted-foreground/60">
+                  {" "}
+                  ({creditsAlreadyOwned} free)
+                </span>
               )}
             </span>
           )}
