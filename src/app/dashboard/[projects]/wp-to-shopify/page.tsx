@@ -322,6 +322,9 @@ export default function WpToShopifyDashboard() {
   }
 
   const shopifyConnectUrl = shopifyConnection?.connectUrl ?? null;
+  /** Both sides must be connected before the merchant can browse resources. */
+  const bothConnected =
+    wpStatus === "Connected" && shopifyStatus === "Connected";
   // A store that authorised the app before a scope was added still holds the
   // old, narrower grant. Every write it is missing fails with "Not authorized"
   // part way through an import, so the dashboard offers the reconnect link
@@ -460,14 +463,16 @@ export default function WpToShopifyDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <EstimateStrip
-            totalCredits={totalCredits}
-            loading={estimatesLoading}
-            refreshing={estimatesRefreshing}
-            partial={estimatesPartial}
-            stale={stale}
-            onRefresh={refresh}
-          />
+          {bothConnected && (
+            <EstimateStrip
+              totalCredits={totalCredits}
+              loading={estimatesLoading}
+              refreshing={estimatesRefreshing}
+              partial={estimatesPartial}
+              stale={stale}
+              onRefresh={refresh}
+            />
+          )}
 
           <ConnectionChip
             label="WordPress Source"
@@ -584,8 +589,9 @@ export default function WpToShopifyDashboard() {
         </p>
       )}
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {[...MMC_RESOURCES, ...WOO_RESOURCES].map((assetType) => {
+      {bothConnected ? (
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {[...MMC_RESOURCES, ...WOO_RESOURCES].map((assetType) => {
           const type = assetType.toLocaleLowerCase() as WordPressResource;
           const config = WORDPRESS_RESOURCE_CONFIG[type];
           const count = (wordPressData[assetType] as any[]).length;
@@ -611,6 +617,27 @@ export default function WpToShopifyDashboard() {
           );
         })}
       </div>
+    ) : (
+      <div className="rounded-lg border border-primary/10 bg-primary/[0.02] px-5 py-6">
+        <h3 className="text-sm font-semibold text-foreground">
+          Connect both sides to start
+        </h3>
+        <p className="text-xs text-muted-foreground mt-1">
+          The resource grid and credit estimates appear once both your WordPress
+          source and Shopify destination are connected.
+        </p>
+        {wpStatus !== "Connected" && (
+          <p className="text-[11px] text-red-400 mt-2">
+            WordPress Source: Not Connected
+          </p>
+        )}
+        {shopifyStatus !== "Connected" && (
+          <p className="text-[11px] text-red-400 mt-1">
+            Shopify Destination: Not Connected
+          </p>
+        )}
+      </div>
+    )}
     </div>
   );
 }
