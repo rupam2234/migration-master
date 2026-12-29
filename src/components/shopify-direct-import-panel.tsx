@@ -253,8 +253,9 @@ export function ShopifyDirectImportPanel({
     setPreflightBusy(true);
     const request = (async () => {
       try {
+        const itemIdsParam = selectedIds.length > 0 ? `?itemIds=${selectedIds.join(",")}` : "";
         const response = await fetch(
-          `/api/wordpress/migration/${resource.key}/preflight`,
+          `/api/wordpress/migration/${resource.key}/preflight${itemIdsParam}`,
           {
             headers: { "x-projectName": projectName },
             cache: "no-store",
@@ -281,7 +282,7 @@ export function ShopifyDirectImportPanel({
     })();
     preflightInflight.current.set(preflightKey, request);
     return request;
-  }, [preflightKey, projectName, resource.key, resource.labelPlural]);
+  }, [preflightKey, projectName, resource.key, resource.labelPlural, selectedIds]);
 
   useEffect(() => {
     if (!enabled) return;
