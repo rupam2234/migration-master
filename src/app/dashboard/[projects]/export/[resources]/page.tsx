@@ -336,6 +336,7 @@ export default function ExportResources() {
           }
           directImportActive={supportsDirectImport && importMode === "direct"}
           onReportIssue={() => setSupportOpen(true)}
+          direction={records.exportDirection}
         />
       </div>
 
