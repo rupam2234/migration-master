@@ -31,6 +31,7 @@ import { cleanExpiredCache } from "@/lib/cache";
 import { AssetCard } from "@/components/asset-card";
 import { EstimateStrip } from "@/components/estimate-strip";
 import { GlobalLoader } from "@/components";
+import { SessionHeartbeat } from "@/components/session-heartbeat";
 import { useEstimates } from "@/hooks/use-estimates";
 import {
   isBulkImageResource,
@@ -445,6 +446,7 @@ export default function WpToShopifyDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
+      <SessionHeartbeat />
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="space-y-1.5">
           <div>

@@ -15,6 +15,7 @@ import {
 import { AssetCard } from "@/components/asset-card";
 import { EstimateStrip } from "@/components/estimate-strip";
 import { GlobalLoader } from "@/components";
+import { SessionHeartbeat } from "@/components/session-heartbeat";
 import { useEstimates } from "@/hooks/use-estimates";
 import { isBulkImageResource } from "@/lib/estimate-utils";
 
@@ -171,6 +172,7 @@ export default function ShopifyToWpDashboard() {
 
   return (
     <div className="flex-1 space-y-6">
+      <SessionHeartbeat />
       <div className="border-b border-border pb-5">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1.5">

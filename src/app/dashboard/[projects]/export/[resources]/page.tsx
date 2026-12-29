@@ -5,6 +5,7 @@ import { FolderOpen, PackageOpen } from "lucide-react";
 import { useProjectContext } from "@/context";
 import { useParams } from "next/navigation";
 import { GlobalLoader } from "@/components";
+import { SessionHeartbeat } from "@/components/session-heartbeat";
 import { ShopifyDirectImportPanel } from "@/components/shopify-direct-import-panel";
 
 import { CreditPurchaseModal } from "./credit-purchase-modal";
@@ -239,6 +240,7 @@ export default function ExportResources() {
 
   return (
     <div className="flex w-full flex-col gap-6">
+      <SessionHeartbeat />
       <ExportHeader
         icon={
           ResourceIcon as
