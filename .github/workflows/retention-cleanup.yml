@@ -29,7 +29,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       # The cleanup script only needs the Neon serverless driver; skip the
       # full pnpm install (Next.js, React, etc.) to keep this job fast.
