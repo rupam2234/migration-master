@@ -70,7 +70,7 @@ export function ExportSummary({
                 onClick={() => onImportModeChange("csv")}
                 className={`rounded-md px-2 py-2 text-xs font-semibold transition-colors ${importMode === "csv" ? "bg-background text-primary shadow-sm" : "text-primary/55 hover:text-primary"}`}
               >
-                CSV export
+                CSV import
               </button>
               <button
                 type="button"
