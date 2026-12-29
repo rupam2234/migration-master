@@ -618,25 +618,7 @@ export default function WpToShopifyDashboard() {
         })}
       </div>
     ) : (
-      <div className="rounded-lg border border-primary/10 bg-primary/[0.02] px-5 py-6">
-        <h3 className="text-sm font-semibold text-foreground">
-          Connect both sides to start
-        </h3>
-        <p className="text-xs text-muted-foreground mt-1">
-          The resource grid and credit estimates appear once both your WordPress
-          source and Shopify destination are connected.
-        </p>
-        {wpStatus !== "Connected" && (
-          <p className="text-[11px] text-red-400 mt-2">
-            WordPress Source: Not Connected
-          </p>
-        )}
-        {shopifyStatus !== "Connected" && (
-          <p className="text-[11px] text-red-400 mt-1">
-            Shopify Destination: Not Connected
-          </p>
-        )}
-      </div>
+      <GlobalLoader />
     )}
     </div>
   );

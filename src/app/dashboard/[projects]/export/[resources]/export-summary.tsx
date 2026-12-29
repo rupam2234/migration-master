@@ -1,7 +1,7 @@
 import { LifeBuoyIcon, Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ItemPreview } from "@/components";
-import { type PipelineState } from "./export-config";
+import { type PipelineState, ctaLabel, outputFormatLabel } from "./export-config";
 import type { ResourceKey } from "@/lib/sharedResources";
 
 /** Sidebar: export summary, generate CTA, reassurance copy, record preview. */
@@ -24,6 +24,7 @@ export function ExportSummary({
   directImportActive,
   importMode,
   onImportModeChange,
+  direction,
   onReportIssue,
 }: {
   pipeline: PipelineState;
@@ -45,6 +46,8 @@ export function ExportSummary({
   directImportActive?: boolean;
   importMode?: "csv" | "direct";
   onImportModeChange?: (mode: "csv" | "direct") => void;
+  /** Export direction — used for direction-aware copy (WP vs Shopify). */
+  direction: "shopify_to_wp" | "wp_to_shopify";
   /** Opens the support request form, with the current export attached. */
   onReportIssue?: () => void;
 }) {
@@ -61,7 +64,7 @@ export function ExportSummary({
           <p className="mt-0.5 text-xs text-primary/45">
             {directImportActive
               ? "Review and import products directly into Shopify"
-              : "Review your records before generating the Shopify CSV import file"}
+              : `Review your records before generating ${outputFormatLabel(direction).toLowerCase()}`}
           </p>
           {importMode !== undefined && onImportModeChange && (
             <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg bg-primary/[0.04] p-1">
@@ -164,7 +167,7 @@ export function ExportSummary({
                     `Use ${requiredCredits} credits`
                   )
                 ) : (
-                  "Export data into CSV"
+                  ctaLabel(direction, selectedCount)
                 )}
               </button>
             )}
