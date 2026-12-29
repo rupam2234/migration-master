@@ -369,7 +369,9 @@ export default function WpToShopifyDashboard() {
         },
       }));
 
-      // Background-fetch remaining pages in bounded batches.
+      // Background-fetch remaining pages in bounded batches — up to
+      // FETCH_CONCURRENCY pages in parallel, then advance the window.
+      const FETCH_CONCURRENCY = 3;
       const totalPages = first.pagination.total_pages;
       if (totalPages > 1) {
         setResourceProgress((prev) => ({
@@ -378,17 +380,33 @@ export default function WpToShopifyDashboard() {
         }));
         void (async () => {
           const loadedItems: any[] = [...first.items];
-          for (let page = 2; page <= totalPages; page += 1) {
-            try {
-              setResourceProgress((prev) => ({
-                ...prev,
-                [resource]: { current: page, total: totalPages },
-              }));
-              const next = await fetchPage(page, 50);
-              loadedItems.push(...next.items);
+          let failed = false;
+          for (let start = 2; start <= totalPages && !failed; start += FETCH_CONCURRENCY) {
+            const end = Math.min(start + FETCH_CONCURRENCY - 1, totalPages);
+            const results = await Promise.all(
+              Array.from({ length: end - start + 1 }, (_, i) =>
+                fetchPage(start + i, 50).then(
+                  (next) => ({ page: start + i, items: next.items, ok: true }),
+                  (err) => {
+                    console.error(`Failed to fetch ${resource} page ${start + i}:`, err);
+                    return { page: start + i, items: [], ok: false };
+                  },
+                ),
+              ),
+            );
+            for (const result of results) {
+              if (!result.ok) {
+                failed = true;
+                break;
+              }
+              loadedItems.push(...result.items);
               setWordPressData((prev) => ({
                 ...prev,
                 [resource]: loadedItems,
+              }));
+              setResourceProgress((prev) => ({
+                ...prev,
+                [resource]: { current: result.page, total: totalPages },
               }));
               setResourceMeta((prev) => ({
                 ...prev,
@@ -397,9 +415,6 @@ export default function WpToShopifyDashboard() {
                   loaded: loadedItems.length,
                 },
               }));
-            } catch (err) {
-              console.error(`Failed to fetch ${resource} page ${page}:`, err);
-              break;
             }
           }
           setResourceProgress((prev) => ({

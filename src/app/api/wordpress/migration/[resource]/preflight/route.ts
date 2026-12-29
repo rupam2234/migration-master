@@ -77,11 +77,16 @@ export async function GET(
     // Shopify-side readiness for the direct-import direction.
     const shopify = await getShopifyReadiness(user.id, projectName, resource);
 
-    // Quote credits for every valid record so the UI can show "Buy X Credits"
-    // during preflight instead of only at submit time.
-    const validSourceIds = summary.records
-      .filter((r) => r.valid)
-      .map((r) => r.sourceId);
+    // Quote credits only for the merchant's selection when provided, otherwise
+    // fall back to every valid record in the catalogue. This mirrors the CSV
+    // export path, which checks ownership for the selected items specifically
+    // rather than for the whole catalogue.
+    const requestedIds = req.nextUrl.searchParams.get("itemIds");
+    const validSourceIds = requestedIds
+      ? requestedIds.split(",").filter(Boolean)
+      : summary.records
+          .filter((r) => r.valid)
+          .map((r) => r.sourceId);
     const credits = await previewImportCredits({
       userId: user.id,
       project: projectName,
