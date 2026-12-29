@@ -252,6 +252,10 @@ export function ShopifyDirectImportPanel({
     if (existing) return existing;
 
     setPreflightStale(false);
+    // Clear any previous error the moment the check starts, so the card shows
+    // only what the merchant can see now instead of a stale failure alongside
+    // a live re-check. A failed check re-sets the error below.
+    setError(null);
     setPreflightBusy(true);
     const request = (async () => {
       try {
