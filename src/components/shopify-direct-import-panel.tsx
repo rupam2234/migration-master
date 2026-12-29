@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { AnimatedLoadingText } from "@/components/animated-loading-text";
 import ToolTip from "@/components/theme/tooltip";
+import { CreditPurchaseModal } from "@/app/dashboard/[projects]/export/[resources]/credit-purchase-modal";
 import type { ImportResourceConfig } from "@/lib/import-resources";
 
 /** One checked record, as trimmed by the preflight route for the browser. */
@@ -192,6 +193,7 @@ export function ShopifyDirectImportPanel({
     available: number;
     alreadyOwned: number;
   } | null>(null);
+  const [creditModalOpen, setCreditModalOpen] = useState(false);
   // Target blog, required only for posts. There is no safe default, so an
   // article import cannot start until the merchant picks one.
   const [blogId, setBlogId] = useState("");
@@ -600,6 +602,17 @@ export function ShopifyDirectImportPanel({
     }
   };
 
+  // After a successful credit purchase, re-run preflight so the card can
+  // re-check affordability and show the Import button instead of Buy credits.
+  const handleCreditPurchaseSuccess = async () => {
+    setCreditModalOpen(false);
+    void loadPreflight();
+  };
+
+  const handleCreditPurchaseCancelled = () => {
+    setCreditModalOpen(false);
+  };
+
   const startImport = async () => {
     if (pollTimer.current) clearTimeout(pollTimer.current);
     pollGeneration.current += 1;
@@ -907,7 +920,7 @@ export function ShopifyDirectImportPanel({
         ) : creditsBlocked ? (
           <Button
             size="sm"
-            onClick={() => void loadPreflight()}
+            onClick={() => setCreditModalOpen(true)}
             disabled={checking || submitting || running}
           >
             <PlusIcon className="mr-2 h-3.5 w-3.5" />
@@ -1099,6 +1112,16 @@ export function ShopifyDirectImportPanel({
           )}
         </div>
       )}
+
+      <CreditPurchaseModal
+        open={creditModalOpen}
+        onOpenChange={setCreditModalOpen}
+        requiredCredits={creditShortfall}
+        purchaseMode="export"
+        onPaymentCancelled={handleCreditPurchaseCancelled}
+        onPaymentSuccess={handleCreditPurchaseSuccess}
+      />
+
     </section>
   );
 }
