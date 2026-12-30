@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import pool from "./db";
+import { releaseCouponReservation } from "./coupon-service";
 
 interface RazorpayPaymentData {
   razorpay_payment_id: string;
@@ -26,6 +27,9 @@ export async function verifyPaymentTransaction(
     return { success: true, creditsAdded: transaction.credits_requested };
   }
   if (transaction.status !== "PENDING") {
+    // Release any still-reserved coupon so it is not stranded on a terminal
+    // transaction (e.g. a previous failed attempt).
+    await releaseCouponReservation(transactionId);
     return { success: false, creditsAdded: 0 };
   }
   if (transaction.payment_provider !== "RAZORPAY") {
@@ -50,6 +54,8 @@ export async function verifyPaymentTransaction(
       transactionId,
       "Payment signature verification failed",
     );
+    // Release the reserved coupon so it is not consumed by a failed payment.
+    await releaseCouponReservation(transactionId);
     return { success: false, creditsAdded: 0 };
   }
 
