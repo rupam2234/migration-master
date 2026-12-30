@@ -330,6 +330,29 @@ export default function Main() {
           </div>
         </section>
 
+        <section id="product-demo" className={styles["mm-section"]}>
+          <div className={styles["mm-shell"]}>
+            <div className={styles["mm-video-section"]}>
+              <p className={styles["mm-eyebrow"]}>SEE IT IN ACTION</p>
+              {/* <h2 className={`${styles["mm-display"]} ${styles["mm-h2"]}`}>
+                See how your store moves from WordPress to Shopify.
+              </h2> */}
+              <p className={styles["mm-section-lede"]}>
+                See how the migration process works, from preparing your store
+                data to getting it ready for Shopify.
+              </p>
+              <iframe
+                className={styles["mm-video-frame"]}
+                title="WordPress to Shopify migration demo video"
+                src="https://player.vimeo.com/video/1258832356?byline=0&portrait=0&title=0&quality=720p"
+                loading="lazy"
+                allow="fullscreen; picture-in-picture"
+                referrerPolicy="origin"
+              />
+            </div>
+          </div>
+        </section>
+
         <section
           className={`${styles["mm-section"]} ${styles["mm-section-alt"]}`}
         >
