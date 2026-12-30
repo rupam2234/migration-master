@@ -22,7 +22,11 @@ export async function POST(req: NextRequest) {
     const { creditsRequested, paymentMethodId, couponCode } = await req.json();
 
     // Validate input
-    if (!creditsRequested || creditsRequested < 1) {
+    if (
+      typeof creditsRequested !== "number" ||
+      !Number.isInteger(creditsRequested) ||
+      creditsRequested < 1
+    ) {
       return NextResponse.json(
         { error: "Valid credits amount is required" },
         { status: 400 },
@@ -85,7 +89,9 @@ export async function POST(req: NextRequest) {
       currency: transaction.currency,
       paymentMethod,
       currentBalance: currentCredits,
-      newBalance: currentCredits + creditsRequested,
+      // Credits are only added after Razorpay verification (/api/credits/verify).
+      // newBalance is intentionally not reported here because the purchase is
+      // still PENDING at this point.
     });
   } catch (error) {
     console.error("Credit purchase error:", error);
