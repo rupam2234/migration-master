@@ -7,7 +7,7 @@
  *
  * Artifacts are written per-batch (WXR for WordPress, CSV for Shopify),
  * gzip-compressed and stored as base64 text so they survive the Wire without
- * extra casting — the same convention used by `source_snapshot_pages`.
+ * extra casting ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the same convention used by `source_snapshot_pages`.
  *
  * Compression helpers live in `compression.ts`:
  *   export-pipeline.ts imports from "compression" so the only place to change
@@ -100,7 +100,7 @@ export async function getActiveExportJob(input: {
   resource: string;
 }): Promise<PipelineJobRow | null> {
   const rows = await pool.query(
-    `SELECT * FROM export_pipeline_jobs
+    `SELECT * FROM source_snapshots
      WHERE user_id = $1 AND project = $2 AND direction = $3 AND resource = $4
        AND status IN ('QUEUED', 'PAID', 'PROCESSING')
      ORDER BY created_at DESC
@@ -115,11 +115,11 @@ export async function activateExportJob(
   maxActiveJobs = 3,
 ): Promise<boolean> {
   const rows = await pool.query(
-    `UPDATE export_pipeline_jobs
+    `UPDATE source_snapshots
      SET status = 'PROCESSING', updated_at = NOW()
      WHERE id = $1
        AND status IN ('QUEUED', 'PAID')
-       AND (SELECT COUNT(*) FROM export_pipeline_jobs WHERE status = 'PROCESSING') < $2
+       AND (SELECT COUNT(*) FROM source_snapshots WHERE status = 'PROCESSING') < $2
      RETURNING id`,
     [jobId, maxActiveJobs],
   );
@@ -130,11 +130,27 @@ export async function createPipelineJob(
   input: CreatePipelineJobInput,
 ): Promise<PipelineJobRow> {
   const rows = await pool.query(
-    `INSERT INTO export_pipeline_jobs
+    `INSERT INTO source_snapshots
        (user_id, project, direction, resource, resource_label, status,
         total_items, total_batches, current_batch_seq, cfg, snapshot_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL,
              $9::jsonb, $10)
+     ON CONFLICT (user_id, project, direction, resource)
+     DO UPDATE SET
+       resource_label = EXCLUDED.resource_label,
+       -- Preserve existing status (READY from snapshot). Do NOT set to
+       -- PROCESSING/QUEUED: seedJobBatchesFromSnapshot requires READY.
+       total_items = EXCLUDED.total_items,
+       total_batches = EXCLUDED.total_batches,
+       current_batch_seq = NULL,
+       cfg = EXCLUDED.cfg,
+       snapshot_id = EXCLUDED.snapshot_id,
+       uploaded_batches = 0,
+       processed_batches = 0,
+       processed_items = 0,
+       part_count = 0,
+       error = NULL,
+       updated_at = NOW()
      RETURNING *`,
     [
       input.userId,
@@ -142,12 +158,19 @@ export async function createPipelineJob(
       input.direction,
       input.resource,
       input.resource_label,
-      input.initialStatus ?? "PROCESSING",
+      input.initialStatus ?? "READY",
       input.totalItems,
       input.totalBatches,
       input.cfg ? JSON.stringify(input.cfg) : null,
       input.snapshotId ?? null,
     ],
+  );
+
+  // Preserve the source snapshot's status (READY). The export job's status is
+  // set by seedJobBatchesFromSnapshot after batches are written.
+  await pool.query(
+    `UPDATE source_snapshots SET status = 'READY' WHERE id = $1 AND status IN ('QUEUED', 'PROCESSING')`,
+    [rows[0]?.id],
   );
 
   return (rows[0] as PipelineJobRow) || ({} as PipelineJobRow);
@@ -158,7 +181,7 @@ export async function getPipelineJob(
   userId: string,
 ): Promise<PipelineJobRow | null> {
   const rows = await pool.query(
-    `SELECT * FROM export_pipeline_jobs
+    `SELECT * FROM source_snapshots
      WHERE id = $1 AND user_id = $2`,
     [jobId, userId],
   );
@@ -172,13 +195,13 @@ export async function insertJobBatch(
   records: unknown[],
 ): Promise<void> {
   await pool.query(
-    `INSERT INTO export_job_batches (job_id, seq, payload, created_at)
+    `INSERT INTO source_snapshot_pages (snapshot_id, page_no, payload, created_at)
      VALUES ($1, $2, $3, NOW())`,
     [jobId, seq, compressRecords(records)],
   );
 
   await pool.query(
-    `UPDATE export_pipeline_jobs
+    `UPDATE source_snapshots
      SET uploaded_batches = uploaded_batches + 1,
          status = CASE
            WHEN uploaded_batches + 1 >= total_batches THEN 'PROCESSING'
@@ -191,7 +214,7 @@ export async function insertJobBatch(
 
 /**
  * Insert used by the snapshot seeding path. Unlike `insertJobBatch` it does
- * not touch the job row — seeding records progress once at the end, so a
+ * not touch the job row ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â seeding records progress once at the end, so a
  * 10k-record job costs 1 job UPDATE instead of one per batch.
  */
 async function insertBatchRaw(
@@ -200,9 +223,9 @@ async function insertBatchRaw(
   records: unknown[],
 ): Promise<void> {
   await pool.query(
-    `INSERT INTO export_job_batches (job_id, seq, payload, created_at, processed, processed_at)
+    `INSERT INTO source_snapshot_pages (snapshot_id, page_no, payload, created_at, processed, processed_at)
      VALUES ($1, $2, $3, NOW(), FALSE, NULL)
-     ON CONFLICT (job_id, seq)
+     ON CONFLICT (snapshot_id, page_no)
      DO UPDATE SET payload = EXCLUDED.payload,
                   processed = FALSE,
                   processed_at = NULL`,
@@ -217,27 +240,27 @@ async function insertBatchRaw(
  */
 export async function claimNextBatch(
   jobId: string,
-): Promise<{ seq: number; records: any[] } | null> {
+): Promise<{ page_no: number; records: any[] } | null> {
   const rows = await pool.query(
-    `UPDATE export_job_batches
+    `UPDATE source_snapshot_pages
      SET processed = TRUE, processed_at = NOW()
-     WHERE job_id = $1
-       AND seq = (
-         SELECT seq FROM export_job_batches
-         WHERE job_id = $1 AND processed = FALSE
-         ORDER BY seq
+     WHERE snapshot_id = $1
+       AND page_no = (
+         SELECT page_no FROM source_snapshot_pages
+         WHERE snapshot_id = $1 AND processed = FALSE
+         ORDER BY page_no
          LIMIT 1
        )
        AND processed = FALSE
-     RETURNING seq, payload`,
+     RETURNING page_no, payload`,
     [jobId],
   );
 
-  const row = rows[0] as { seq: number; payload: string } | undefined;
+  const row = rows[0] as { page_no: number; payload: string } | undefined;
 
   if (!row) return null;
 
-  return { seq: row.seq, records: decompressRecords(row.payload) };
+  return { page_no: row.page_no, records: decompressRecords(row.payload) };
 }
 
 /** One artifact file per batch, named like the legacy export flow. */
@@ -285,7 +308,7 @@ async function claimBatchOwnership(
 /** Transform a claimed batch and persist its artifact and ownership. */
 export async function processBatch(
   job: PipelineJobRow,
-  batch: { seq: number; records: any[] },
+  batch: { page_no: number; records: any[] },
 ): Promise<void> {
   const content = transformBatch(
     job.direction,
@@ -297,12 +320,17 @@ export async function processBatch(
   const compressed = compressArtifact(content);
 
   await pool.query(
-    `INSERT INTO export_job_parts (job_id, part_number, filename, content, size_bytes, created_at)
-     VALUES ($1, $2, $3, $4, $5, NOW())`,
+    `INSERT INTO source_snapshot_parts (snapshot_id, part_number, filename, content, size_bytes, created_at)
+     VALUES ($1, $2, $3, $4, $5, NOW())
+     ON CONFLICT (snapshot_id, part_number)
+     DO UPDATE SET filename = EXCLUDED.filename,
+                   content = EXCLUDED.content,
+                   size_bytes = EXCLUDED.size_bytes,
+                   created_at = NOW()`,
     [
       job.id,
-      batch.seq,
-      artifactFilename(job.direction, job.resource, batch.seq),
+      batch.page_no,
+      artifactFilename(job.direction, job.resource, batch.page_no),
       compressed,
       Buffer.byteLength(compressed, "utf8"),
     ],
@@ -311,7 +339,7 @@ export async function processBatch(
   await claimBatchOwnership(job, batch.records);
 
   await pool.query(
-    `UPDATE export_pipeline_jobs
+    `UPDATE source_snapshots
      SET processed_batches = processed_batches + 1,
          processed_items = processed_items + $3,
          part_count = part_count + 1,
@@ -319,7 +347,7 @@ export async function processBatch(
          status = CASE WHEN processed_batches + 1 >= total_batches THEN status ELSE 'PROCESSING' END,
          updated_at = NOW()
      WHERE id = $1`,
-    [job.id, batch.seq, batch.records.length],
+    [job.id, batch.page_no, batch.records.length],
   );
 }
 
@@ -337,7 +365,7 @@ export async function finalizeIfComplete(
     current.total_batches > 0
   ) {
     await pool.query(
-      `UPDATE export_pipeline_jobs
+      `UPDATE source_snapshots
         SET status = 'READY', updated_at = NOW()
         WHERE id = $1 AND status <> 'READY'`,
       [jobId],
@@ -351,7 +379,7 @@ async function getPipelineJobById(
   jobId: string,
 ): Promise<PipelineJobRow | null> {
   const rows = await pool.query(
-    `SELECT * FROM export_pipeline_jobs WHERE id = $1`,
+    `SELECT * FROM source_snapshots WHERE id = $1`,
     [jobId],
   );
   return (rows[0] as PipelineJobRow) ?? null;
@@ -363,7 +391,7 @@ export async function failPipelineJob(
   error: unknown,
 ): Promise<void> {
   await pool.query(
-    `UPDATE export_pipeline_jobs
+    `UPDATE source_snapshots
      SET status = 'FAILED',
          error = $2,
          updated_at = NOW()
@@ -382,8 +410,8 @@ export async function getJobPart(
   partNumber: number,
 ): Promise<{ filename: string; content: string } | null> {
   const rows = await pool.query(
-    `SELECT filename, content FROM export_job_parts
-     WHERE job_id = $1 AND part_number = $2`,
+    `SELECT filename, content FROM source_snapshot_parts
+     WHERE snapshot_id = $1 AND part_number = $2`,
     [jobId, partNumber],
   );
 
@@ -431,10 +459,10 @@ export function isSupportedExportResource(
  *
  * Delegates to the per-resource mappers in `@/lib/shopify-csv`, which map
  * records onto Shopify's architecture:
- * - products → native product CSV (incl. `Metafield:` columns and tags)
- * - posts → blog-post CSV (Matrixify-compatible)
- * - pages → online-store page CSV (Matrixify-compatible)
- * - categories → collections CSV (Matrixify-compatible)
+ * - products ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ native product CSV (incl. `Metafield:` columns and tags)
+ * - posts ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ blog-post CSV (Matrixify-compatible)
+ * - pages ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ online-store page CSV (Matrixify-compatible)
+ * - categories ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ collections CSV (Matrixify-compatible)
  */
 export function generateShopifyCSV(
   resource: WordPressResource,
@@ -450,7 +478,7 @@ export function generateShopifyCSV(
  * Pages are streamed into a rolling buffer that is flushed as soon as a full
  * batch is available, keeping peak memory at roughly one batch regardless of
  * how large the store is. Re-running is safe: batch inserts are keyed on
- * (job_id, seq) and reset `processed`.
+ * (snapshot_id, page_no) and reset `processed`.
  *
  * @returns the number of selected records and batches written
  */
@@ -473,7 +501,7 @@ export async function seedJobBatchesFromSnapshot(input: {
   const selectAll = input.selection === "all";
 
   // `input.selection` is `"all" | { ids: string[] }`. When it's not "all",
-  // it must be the ids object — narrow with a guard so TypeScript sees it.
+  // it must be the ids object ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â narrow with a guard so TypeScript sees it.
   const wanted =
     selectAll || typeof input.selection !== "object"
       ? null
@@ -506,10 +534,10 @@ export async function seedJobBatchesFromSnapshot(input: {
 
   const totalBatches = batchSeq;
 
-  // Single write for all batches — with zero matches the job fails with a
+  // Single write for all batches with zero matches the job fails with a
   // useful message instead of sitting in AWAITING_DATA forever.
   await pool.query(
-    `UPDATE export_pipeline_jobs
+    `UPDATE source_snapshots
      SET total_items = $2,
          total_batches = $3,
          uploaded_batches = $3,
@@ -566,7 +594,7 @@ export async function CreateSnapshotAndJob(input: {
   });
 
   // Edge case: re-export of zero selected records (allOwned with an empty
-  // selection) should not crash in `runExportPipeline` / process calls —
+  // selection) should not crash in `runExportPipeline` / process calls ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â
   // the job already FAILs with a helpful message from the seeding call.
   if (totalBatches === 0) {
     return { jobId: job.id, totalItems: 0, totalBatches: 0 };
@@ -674,7 +702,7 @@ export async function createPaidExportJob(input: {
   // completed transaction owned by this user may be attached.
   if (paymentTransactionId) {
     await pool.query(
-      `UPDATE export_pipeline_jobs j
+      `UPDATE source_snapshots j
        SET payment_transaction_id = pt.id,
            coupon_code = pt.coupon_code,
            coupon_percent = c.discount_percent
@@ -690,7 +718,7 @@ export async function createPaidExportJob(input: {
 
   // Update job status to QUEUED
   await pool.query(
-    `UPDATE export_pipeline_jobs
+    `UPDATE source_snapshots
      SET status = 'QUEUED', updated_at = NOW()
      WHERE id = $1`,
     [job.id],

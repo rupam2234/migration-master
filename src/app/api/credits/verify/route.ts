@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib";
 import { verifyPaymentTransaction } from "@/lib/payment-verification";
+import { notifyCreditPurchase } from "@/lib/admin-notifications";
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
@@ -60,6 +61,17 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+
+    // Fire-and-forget admin notification for completed purchase
+    notifyCreditPurchase({
+      userId: user.id,
+      userEmail: user.email,
+      credits: result.creditsAdded,
+      amount: 0, // amount already captured at purchase creation
+      currency: "INR",
+      isFree: false,
+    }).catch(() => {});
+
     return NextResponse.json({
       success: true,
       creditsAdded: result.creditsAdded,

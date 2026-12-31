@@ -205,12 +205,24 @@ ten-page chunks, retries transient source failures, and commits idempotent page
 checkpoints. Neon remains the durable run and snapshot truth. The browser never
 calls the Worker or receives its authentication secret.
 
-A refresh builds a versioned snapshot without removing the previous published
-snapshot. The SaaS publishes the replacement only after verification. Neon
-Object Storage may store immutable compressed source payloads, but its objects
-are deleted only after the snapshot is verified and published or explicitly
-superseded; Neon retains the authoritative completion and audit state. R2
-remains a possible later store for very large binary media.
+Source data access supports both WordPress plugin and WooCommerce REST API
+sources:
+
+- **WordPress plugin resources** (`posts`, `pages`, `categories`/terms): The
+  Worker fetches using `sourceToken` (plugin token), authenticated with
+  `X-Migration-Master-Token` against `wp-json/migration-master/v1/{path}`.
+- **WooCommerce resources** (`products`, `customers`, `coupons`, `orders`): The
+  Worker fetches using `wooConsumerKey`/`wooConsumerSecret`, authenticated with
+  `Authorization: Basic` against `wp-json/wc/v3/{resource}`.
+
+After each chunk the Worker calls `POST /api/ingestion/publish` on the SaaS to
+publish the chunk's decompressed records. The SaaS builds a versioned snapshot
+without removing the previous published snapshot. The SaaS publishes the
+replacement only after verification. Neon Object Storage may store immutable
+compressed source payloads, but its objects are deleted only after the snapshot
+is verified and published or explicitly superseded; Neon retains the
+authoritative completion and audit state. R2 remains a possible later store for
+very large binary media.
 
 ### 3. Preflight
 
@@ -320,8 +332,8 @@ Security rules:
 | Import progress display     | SaaS              |
 | Publishing decisions        | SaaS              |
 | SEO and redirect planning   | SaaS              |
-| WordPress data access       | WordPress plugin  |
-| WooCommerce data access     | WordPress plugin  |
+| WordPress plugin data access | WordPress plugin  |
+| WooCommerce data access      | WordPress plugin / Cloudflare ingestion Worker |
 | Shopify OAuth token storage | Shopify connector |
 | Shopify GraphQL writes      | Shopify connector |
 | Shopify rate-limit handling | Shopify connector |

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import pool from "./db";
 import { releaseCouponReservation } from "./coupon-service";
+import { notifyPaymentFailed } from "./admin-notifications";
 
 interface RazorpayPaymentData {
   razorpay_payment_id: string;
@@ -30,6 +31,18 @@ export async function verifyPaymentTransaction(
     // Release any still-reserved coupon so it is not stranded on a terminal
     // transaction (e.g. a previous failed attempt).
     await releaseCouponReservation(transactionId);
+
+    // Fire-and-forget admin notification for failed payment (if not already completed)
+    if (transaction.status === "FAILED") {
+      notifyPaymentFailed({
+        userId: transaction.user_id,
+        userEmail: "",
+        amount: transaction.amount_usd,
+        currency: transaction.currency,
+        reason: transaction.failure_reason ?? "Unknown reason",
+        transactionId,
+      }).catch(() => {});
+    }
     return { success: false, creditsAdded: 0 };
   }
   if (transaction.payment_provider !== "RAZORPAY") {
@@ -56,6 +69,17 @@ export async function verifyPaymentTransaction(
     );
     // Release the reserved coupon so it is not consumed by a failed payment.
     await releaseCouponReservation(transactionId);
+
+    // Fire-and-forget admin notification for failed payment
+    notifyPaymentFailed({
+      userId: transaction.user_id,
+      userEmail: "",
+      amount: transaction.amount_usd,
+      currency: transaction.currency,
+      reason: "Payment signature verification failed",
+      transactionId,
+    }).catch(() => {});
+
     return { success: false, creditsAdded: 0 };
   }
 

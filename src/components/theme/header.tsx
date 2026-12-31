@@ -8,10 +8,12 @@ interface HeaderProps {
   items?: {
     title: string;
     link: string;
+    disabled?: boolean;
   }[];
+  admin?: boolean;
 }
 
-const Header = ({ nav, items }: HeaderProps) => {
+const Header = ({ nav, items, admin = false }: HeaderProps) => {
   return (
     <Container>
       <header className={`${styles["mm-nav"]}`}>
@@ -23,22 +25,42 @@ const Header = ({ nav, items }: HeaderProps) => {
           {nav && (
             <nav className={styles["mm-nav-links"]} aria-label="Primary">
               {items?.map((x) => (
-                <Link
-                  key={x.title}
-                  className={styles["mm-nav-link"]}
-                  href={x.link}
-                >
-                  {x.title}
-                </Link>
+                x.disabled ? (
+                  <span
+                    key={x.title}
+                    className={`${styles["mm-nav-link"]} ${styles["mm-nav-link-disabled"]}`}
+                  >
+                    {x.title}
+                  </span>
+                ) : (
+                  <Link
+                    key={x.title}
+                    className={styles["mm-nav-link"]}
+                    href={x.link}
+                  >
+                    {x.title}
+                  </Link>
+                )
               ))}
             </nav>
           )}
-          <Link
-            className={`${styles["mm-btn"]} ${styles["mm-btn-primary"]}`}
-            href="/dashboard"
-          >
-            Start your migration <ArrowRight size={15} />
-          </Link>
+          {admin ? (
+            <form action="/api/db/user/sign-out" method="POST">
+              <button
+                type="submit"
+                className={`${styles["mm-btn"]} ${styles["mm-btn-primary"]}`}
+              >
+                Logout
+              </button>
+            </form>
+          ) : (
+            <Link
+              className={`${styles["mm-btn"]} ${styles["mm-btn-primary"]}`}
+              href="/dashboard"
+            >
+              Start your migration <ArrowRight size={15} />
+            </Link>
+          )}
         </div>
       </header>
     </Container>

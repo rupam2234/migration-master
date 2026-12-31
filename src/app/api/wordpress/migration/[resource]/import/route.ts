@@ -1,14 +1,33 @@
 import { pool, requireUser } from "@/lib";
+
 import {
   createShopifyImportJob,
   listShopifyLocations,
   type ShopifyImportJob,
 } from "@/lib/shopify-connector";
-import { getWordPressSourceConnection } from "@/lib/wordpress-connector";
-import { checkSelectedRecords } from "@/lib/import-catalog";
+import {
+  fetchWooCommercePage,
+  fetchWordPressPluginPage,
+  getWordPressSourceConnection,
+} from "@/lib/wordpress-connector";
+import {
+  startCloudflareIngestionRun,
+  getCloudflareIngestionConfig,
+  getCloudflareIngestionRun,
+  createIngestionRunId,
+} from "@/lib/cloudflare-ingestion";
+import { readSnapshotPage } from "@/lib/snapshots";
+import { randomBytes } from "crypto";
 import { getImportResource } from "@/lib/import-resources";
 import { normalizeItemIds } from "@/lib/credit-ownership";
 import { previewImportCredits } from "@/lib/import-credits";
+import { normalizeProduct } from "@/lib/migration-products";
+import { normalizeImportRecord } from "@/lib/import-records";
+import {
+  validateImportRecord,
+  type ImportValidation,
+} from "@/lib/import-records";
+import { validateNormalizedProduct } from "@/lib/migration-products";
 import { sourcePathFor } from "@/lib/import-redirects";
 import {
   parseReplacements,
@@ -158,25 +177,208 @@ export async function POST(
   }
 
   try {
-    // Reads the same cached catalogue the preflight check uses, and validates only
-    // the selected ids. A cache miss walks the store once, not once per route.
-    const checked = await checkSelectedRecords(source, resource.key, itemIds);
-    const missing = itemIds.filter((id) => !checked.has(id));
-    const invalid = itemIds.filter((id) => {
-      const entry = checked.get(id);
-      return entry && !entry.validation.valid;
+    // All resources (WordPress plugin + WooCommerce) go through the ingestion
+    // worker, which handles retries, backoff, circuit-breaking, and resume.
+    const idempotencyKey = randomBytes(24).toString("hex");
+    const sourceUrl = new URL(source.siteUrl ?? "");
+    const runId = createIngestionRunId({
+      userId: user.id,
+      projectId: source.id,
+      direction: "wp_to_shopify",
+      resource: resource.key,
+      idempotencyKey,
     });
-    if (missing.length || invalid.length) {
+
+    // Fetch page 1 to determine total pages.
+    let totalPages: number;
+    if (resource.source === "wp") {
+      const firstPage = await fetchWordPressPluginPage<Record<string, unknown>>({
+        connection: source,
+        path: resource.pluginPath as
+          | "capabilities"
+          | "url-inventory"
+          | "posts"
+          | "pages"
+          | "media"
+          | "terms",
+        params: { page: 1, per_page: 50 },
+      });
+      const pagination =
+        firstPage && "pagination" in firstPage
+          ? (firstPage.pagination as { total_pages?: number })
+          : undefined;
+      totalPages = Math.max(1, Number(pagination?.total_pages) || 1);
+    } else {
+      const firstPage = await fetchWooCommercePage<Record<string, unknown>>({
+        connection: source,
+        resource: resource.key as "products" | "orders" | "customers" | "coupons",
+        page: 1,
+        perPage: 50,
+      });
+      totalPages = Math.max(1, firstPage.totalPages);
+    }
+
+    const ingestionConfig = getCloudflareIngestionConfig();
+    await startCloudflareIngestionRun(ingestionConfig, {
+      runId,
+      userId: user.id,
+      projectId: source.id,
+      direction: "wp_to_shopify",
+      resource: resource.key,
+      sourceHost: sourceUrl.hostname.toLowerCase(),
+      sourceUrl: sourceUrl.origin,
+      sourceToken: source.token,
+      wooConsumerKey: source.wooConsumerKey,
+      wooConsumerSecret: source.wooConsumerSecret,
+      totalPages,
+    });
+
+    // Poll until the ingestion run completes (max ~2 minutes).
+    let runStatus: { runId: string; status: unknown } | null = null;
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      runStatus = await getCloudflareIngestionRun(ingestionConfig, runId);
+      const statusStr = String(runStatus.status ?? "");
+      if (
+        statusStr === "COMPLETED" ||
+        statusStr === "FAILED" ||
+        statusStr === "CANCEL_REQUESTED"
+      )
+        break;
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+
+    if (!runStatus || String(runStatus.status) !== "COMPLETED") {
       return NextResponse.json(
         {
-          message: `Selection contains missing or invalid ${resource.labelPlural}`,
-          missing,
-          invalid,
+          message: `Source ingestion did not complete in time for ${resource.labelPlural}`,
+        },
+        { status: 504 },
+      );
+    }
+
+    // Read all pages from the snapshot the worker published via
+    // /api/ingestion/publish (Phase 2). Read every page up to totalPages so a
+    // missing chunk page never silently truncates the import.
+    const snapshotRow = await pool.query(
+      `SELECT total_pages FROM source_snapshots WHERE id = $1 AND user_id = $2`,
+      [runId, user.id],
+    );
+    const totalSnapshotPages =
+      Number(snapshotRow[0]?.total_pages) || 0;
+
+    const snapshotPages: any[][] = [];
+    const missingPages: number[] = [];
+    for (let pageNo = 1; pageNo <= totalSnapshotPages; pageNo += 1) {
+      const items = await readSnapshotPage(runId, pageNo);
+      if (items.length === 0) {
+        missingPages.push(pageNo);
+        continue;
+      }
+      snapshotPages.push(items);
+    }
+
+    if (missingPages.length) {
+      return NextResponse.json(
+        {
+          message: `Import incomplete: ${missingPages.length} source page(s) missing from snapshot`,
+          missingPages,
+        },
+        { status: 500 },
+      );
+    }
+
+    const allItems = snapshotPages.flat();
+    const itemsById = new Map<string, any>();
+    for (const item of allItems) {
+      const id = String(item?.id ?? item?.ID ?? "");
+      if (id) itemsById.set(id, item);
+    }
+
+    const missing = itemIds.filter((id) => !itemsById.has(id));
+    if (missing.length) {
+      return NextResponse.json(
+        { message: `Selection contains missing ${resource.labelPlural}`, missing },
+        { status: 422 },
+      );
+    }
+
+    const selected: Array<{
+      record: {
+        sourceId: string;
+        title: string;
+        imageCount: number;
+        payload: Record<string, unknown>;
+      };
+      validation: { valid: boolean; issues: Array<{ severity: string; message: string }> };
+    }> = [];
+    const invalidItems: Array<{ id: string; title: string; issues: string[] }> = [];
+
+    for (const id of itemIds) {
+      const rawItem = itemsById.get(id)!;
+      let payload: Record<string, unknown>;
+      let title: string;
+      let imageCount: number;
+      let normalizedProduct: ReturnType<typeof normalizeProduct> | undefined;
+      if (resource.key === "products") {
+        normalizedProduct = normalizeProduct(rawItem);
+        payload = normalizedProduct as unknown as Record<string, unknown>;
+        title = normalizedProduct.title;
+        imageCount = normalizedProduct.images.length;
+      } else {
+        const normalized = normalizeImportRecord(resource.key, rawItem);
+        payload = normalized.payload;
+        title = normalized.title;
+        imageCount = normalized.imageCount;
+      }
+
+      const validation: ImportValidation =
+        resource.key === "products"
+          ? validateNormalizedProduct(normalizedProduct!)
+          : validateImportRecord(
+              resource.key,
+              {
+                sourceId: id,
+                title,
+                imageCount,
+                payload,
+              },
+            );
+
+      if (!validation.valid) {
+        invalidItems.push({
+          id,
+          title,
+          issues: validation.issues.map((issue) => issue.message),
+        });
+      } else {
+        selected.push({
+          record: {
+            sourceId: id,
+            title,
+            imageCount,
+            payload,
+          },
+          validation: {
+            valid: validation.valid,
+            issues: validation.issues.map((issue) => ({
+              severity: issue.severity,
+              message: issue.message,
+            })),
+          },
+        });
+      }
+    }
+
+    if (invalidItems.length) {
+      return NextResponse.json(
+        {
+          message: `Some ${resource.labelPlural} failed validation and cannot be imported`,
+          invalid: invalidItems,
         },
         { status: 422 },
       );
     }
-    const selected = itemIds.map((id) => checked.get(id)!);
 
     // Cost is measured before any work starts and the import is refused if the
     // balance cannot cover it, exactly as the export pipeline does. The user

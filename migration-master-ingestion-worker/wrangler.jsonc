@@ -7,22 +7,24 @@
   "workers_dev": true,
   "upload_source_maps": true,
   "observability": {
-    "enabled": true,
+    "enabled": true
   },
   "workflows": [
     {
       "name": "migration-master-ingestion",
       "binding": "INGESTION_WORKFLOW",
-      "class_name": "IngestionWorkflow",
-    },
+      "class_name": "IngestionWorkflow"
+    }
   ],
   "vars": {
     "NEON_STORAGE_BUCKET": "migration-master-ingestion",
     "NEON_STORAGE_ENDPOINT": "https://br-damp-sky-ainf1ycl.storage.c-4.us-east-1.aws.neon.tech",
     "NEON_STORAGE_REGION": "us-east-1",
+    "SAAS_URL": "https://migrationmaster.online",
+    "SAAS_PUBLISH_SECRET": "ingestion-publish-secret-change-me",
     "INGESTION_MAX_PAGES_PER_RUN": "10000",
     "INGESTION_CHUNK_SIZE": "10",
-    "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300",
+    "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300"
   },
   "env": {
     "development": {
@@ -31,16 +33,18 @@
         {
           "name": "migration-master-ingestion-development",
           "binding": "INGESTION_WORKFLOW",
-          "class_name": "IngestionWorkflow",
-        },
+          "class_name": "IngestionWorkflow"
+        }
       ],
       "vars": {
         "NEON_STORAGE_BUCKET": "migration-master-ingestion",
         "NEON_STORAGE_ENDPOINT": "https://br-blue-hat-ai64ajw1.storage.c-4.us-east-1.aws.neon.tech",
         "NEON_STORAGE_REGION": "us-east-1",
+        "SAAS_URL": "https://migrationmaster.online",
+        "SAAS_PUBLISH_SECRET": "ingestion-publish-secret-change-me",
         "INGESTION_MAX_PAGES_PER_RUN": "10000",
         "INGESTION_CHUNK_SIZE": "10",
-        "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300",
+        "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300"
       },
     },
   },

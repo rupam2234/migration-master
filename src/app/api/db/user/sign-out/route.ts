@@ -1,34 +1,24 @@
-import { NextResponse } from "next/server";
+import { NextResponse, NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { getRedisClient } from "@/lib";
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   const redisClient = await getRedisClient();
 
   try {
     const sessionId = cookies().get("session")?.value;
 
-    if (!sessionId) {
-      return NextResponse.json(
-        { message: "Already signed out" },
-        { status: 200 },
-      );
+    if (sessionId) {
+      await redisClient.del(`session:${sessionId}`);
     }
 
-    await redisClient.del(`session:${sessionId}`);
-
-    const response = NextResponse.json(
-      { message: "Signed out" },
-      { status: 200 },
-    );
-
+    const response = NextResponse.redirect(new URL("/auth/sign-in", req.url));
     response.cookies.delete("session");
     return response;
   } catch (error) {
     console.error(error);
-    return NextResponse.json(
-      { message: "Something went wrong" },
-      { status: 500 },
-    );
+    const response = NextResponse.redirect(new URL("/auth/sign-in", req.url));
+    response.cookies.delete("session");
+    return response;
   }
 }

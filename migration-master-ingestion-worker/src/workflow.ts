@@ -11,7 +11,17 @@ import {
   readIngestionCheckpoint,
   readIngestionVerification,
 } from "./database";
-import { fetchWordPressPostsChunk } from "./source";
+import {
+  fetchWooCommerceChunk,
+  fetchWordPressPostsChunk,
+} from "./source";
+
+const WOOCOMMERCE_RESOURCES = new Set([
+  "products",
+  "customers",
+  "coupons",
+  "orders",
+]);
 import { decryptSourceToken } from "./source-token";
 import {
   buildChunkKey,
@@ -74,21 +84,50 @@ export class IngestionWorkflow extends WorkflowEntrypoint<
           timeout: "5 minutes",
         },
         async () => {
-          const sourceToken = await decryptSourceToken(
-            event.payload.encryptedSourceToken,
-            this.env.INGESTION_AUTH_SECRET,
+          const isWooCommerce = WOOCOMMERCE_RESOURCES.has(
+            event.payload.resource,
           );
           const firstPage = chunkNumber * CHUNK_SIZE + 1;
           const pageCount = Math.min(
             CHUNK_SIZE,
             event.payload.totalPages - chunkNumber * CHUNK_SIZE,
           );
-          const pages = await fetchWordPressPostsChunk({
-            sourceUrl: event.payload.sourceUrl,
-            sourceToken,
-            firstPage,
-            pageCount,
-          });
+
+          let pages: Array<{ pageNumber: number; items: unknown[] }>;
+          if (isWooCommerce) {
+            const wooKey = event.payload.wooConsumerKey;
+            const wooSecret = event.payload.wooConsumerSecret;
+            if (!wooKey || !wooSecret) {
+              throw new Error(
+                `WooCommerce credentials missing for resource ${event.payload.resource}`,
+              );
+            }
+            pages = await fetchWooCommerceChunk({
+              sourceUrl: event.payload.sourceUrl,
+              wooConsumerKey: wooKey,
+              wooConsumerSecret: wooSecret,
+              resource: event.payload.resource,
+              firstPage,
+              pageCount,
+            });
+          } else {
+            const encryptedToken = event.payload.encryptedSourceToken;
+            if (!encryptedToken) {
+              throw new Error(
+                `WordPress source token missing for resource ${event.payload.resource}`,
+              );
+            }
+            const sourceToken = await decryptSourceToken(
+              encryptedToken,
+              this.env.INGESTION_AUTH_SECRET,
+            );
+            pages = await fetchWordPressPostsChunk({
+              sourceUrl: event.payload.sourceUrl,
+              sourceToken,
+              firstPage,
+              pageCount,
+            });
+          }
           const payload = {
             runId: event.payload.runId,
             resource: event.payload.resource,
@@ -116,7 +155,45 @@ export class IngestionWorkflow extends WorkflowEntrypoint<
               itemCount: page.items.length,
             })),
           });
+
+          // Publish this chunk to the SaaS export pipeline
+          const isFirst = chunkNumber === 0;
+          const isFinal = commit.nextChunk >= totalChunks;
+          const publishResponse = await fetch(
+            `${this.env.SAAS_URL}/api/ingestion/publish`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Ingestion-Publish-Secret": this.env.SAAS_PUBLISH_SECRET,
+              },
+              body: JSON.stringify({
+                runId: event.payload.runId,
+                userId: event.payload.userId,
+                projectId: event.payload.projectId,
+                direction: event.payload.direction,
+                resource: event.payload.resource,
+                sourceHost: event.payload.sourceHost,
+                pages: pages.map((page) => ({
+                  pageNo: page.pageNumber,
+                  items: page.items,
+                })),
+                isFirst,
+                isFinal,
+                totalPages: event.payload.totalPages,
+              }),
+              signal: AbortSignal.timeout(60_000),
+            },
+          );
+          if (!publishResponse.ok) {
+            const body = await publishResponse.text().catch(() => "");
+            throw new Error(
+              `SaaS publish failed: HTTP ${publishResponse.status}${body ? ` — ${body}` : ""}`,
+            );
+          }
+
           return { nextChunk: commit.nextChunk, checksum };
+
         },
       );
       nextChunk = chunk.nextChunk;
@@ -156,3 +233,5 @@ export class IngestionWorkflow extends WorkflowEntrypoint<
     );
   }
 }
+
+

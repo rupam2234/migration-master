@@ -45,8 +45,34 @@ export function parseRunRequest(
   if (typeof resource !== "string" || !RESOURCE_PATTERN.test(resource)) {
     return invalid("resource format is invalid");
   }
-  if (direction !== "wp_to_shopify" || resource !== "posts") {
-    return invalid("only wp_to_shopify posts ingestion is supported");
+  if (direction !== "wp_to_shopify") {
+    return invalid("only wp_to_shopify ingestion is supported");
+  }
+
+  const wooResources = new Set(["products", "customers", "coupons", "orders"]);
+  const isWoo = wooResources.has(resource);
+
+  if (!isWoo) {
+    // WordPress plugin resources require an encrypted source token
+    if (
+      typeof sourceToken !== "string" ||
+      sourceToken.length < 16 ||
+      sourceToken.length > 512
+    ) {
+      return invalid("sourceToken format is invalid");
+    }
+  } else {
+    // WooCommerce resources require Basic Auth credentials
+    const wooConsumerKey = body.wooConsumerKey;
+    const wooConsumerSecret = body.wooConsumerSecret;
+    if (
+      typeof wooConsumerKey !== "string" ||
+      wooConsumerKey.length < 1 ||
+      typeof wooConsumerSecret !== "string" ||
+      wooConsumerSecret.length < 1
+    ) {
+      return invalid("WooCommerce consumer key and secret are required");
+    }
   }
   if (
     typeof sourceHost !== "string" ||

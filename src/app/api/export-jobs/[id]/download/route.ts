@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { getPipelineJob } from "@/lib/export-pipeline";
+import { gunzipToString } from "@/lib/compression";
+
+const BOM = "\uFEFF";
 
 export async function GET(
   req: NextRequest,
@@ -29,12 +32,11 @@ export async function GET(
       );
     }
 
-    // Get all batches and create a zip file
     const { pool } = await import("@/lib");
     const parts = await pool.query(
       `SELECT part_number, filename, content
-       FROM export_job_parts
-       WHERE job_id = $1
+       FROM source_snapshot_parts
+       WHERE snapshot_id = $1
        ORDER BY part_number`,
       [params.id],
     );
@@ -49,13 +51,25 @@ export async function GET(
       );
     }
 
+    // Single part → serve raw CSV directly (fastest, no zip overhead)
+    if (parts.length === 1) {
+      const part = parts[0];
+      const csv = gunzipToString(part.content);
+      return new NextResponse(BOM + csv, {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${part.filename}"`,
+        },
+      });
+    }
+
+    // Multiple parts → gunzip each, then zip
     const JSZip = (await import("jszip")).default;
     const zip = new JSZip();
     for (const part of parts) {
-      const content = Buffer.from(part.content, "base64").toString("utf-8");
-      zip.file(part.filename, content);
+      const csv = gunzipToString(part.content);
+      zip.file(part.filename, BOM + csv);
     }
-
     const zipBlob = await zip.generateAsync({ type: "blob" });
 
     return new NextResponse(zipBlob, {

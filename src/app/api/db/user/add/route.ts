@@ -1,5 +1,6 @@
 import { emailTemplate } from "@/components";
 import { hashPassword, pool, resend } from "@/lib";
+import { notifySignup, notifyHighValueSignup } from "@/lib/admin-notifications";
 
 interface Props {
   name: string;
@@ -95,18 +96,21 @@ export async function POST(request: Request) {
       html,
     });
 
-    // Separate heads-up to your personal inbox — its own independent send,
-    // not a CC/BCC on the welcome email above, and unrelated to it in content.
-    await resend.emails
-      .send({
-        from: "Migration Master <notifications@migrationmaster.online>",
-        to: ["rupam.krishna999@gmail.com"],
-        subject: `New signup: ${name}`,
-        text: [`Name: ${name}`, `Email: ${email}`].join("\n"),
-      })
-      .catch((err) => {
-        console.error("Signup notification email failed:", err);
-      });
+    // Admin notification via centralized service (fire-and-forget)
+    notifySignup({
+      userId: result[0]?.id ?? "",
+      name,
+      email,
+    }).catch(() => {});
+
+    // High-value prospect notification for users with many planned migrations
+    if (total_migrations >= 1000) {
+      notifyHighValueSignup({
+        userId: result[0]?.id ?? "",
+        email,
+        estimatedCredits: total_migrations,
+      }).catch(() => {});
+    }
 
     return Response.json(result, { status: 201 });
   } catch (error: any) {
