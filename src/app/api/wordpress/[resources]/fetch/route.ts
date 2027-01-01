@@ -249,7 +249,37 @@ async function fetchWooItems(
       };
     }
 
-    return await fetchAllPages<any>(fetchPage);
+    const allItems = await fetchAllPages<any>(fetchPage);
+
+    // For products, fetch full variant data for each product that has variations
+    if (resource === "products") {
+      const basicAuth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString("base64");
+      for (const item of allItems) {
+        const variationIds = item.variations ?? item.variants ?? [];
+        if (Array.isArray(variationIds) && variationIds.length > 0) {
+          const variantObjects: any[] = [];
+          for (const variationId of variationIds) {
+            try {
+              const variantUrl = `https://${domain}/wp-json/wc/v3/products/${item.id}/variations/${variationId}`;
+              const variantRes = await fetch(variantUrl, {
+                headers: { Authorization: `Basic ${basicAuth}` },
+              });
+              if (variantRes.ok) {
+                const variantData = await variantRes.json();
+                variantObjects.push(variantData);
+              }
+            } catch {
+              // Skip failed variant fetch
+            }
+          }
+          // Replace variation IDs with full variant objects
+          item.variations = variantObjects;
+          item.variants = variantObjects;
+        }
+      }
+    }
+
+    return allItems;
   } catch (error: any) {
     console.error(error.message);
     return null;

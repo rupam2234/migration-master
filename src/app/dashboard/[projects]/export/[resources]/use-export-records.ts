@@ -237,6 +237,18 @@ export function useExportRecords({
     if (!activeProject || refreshing) return;
     setRefreshing(true);
     try {
+      // Expire any cached local rows so the refresh actually pulls from the API.
+      try {
+        sessionStorage.removeItem(
+          `wp-cache:${activeProject}:${resourceParam}`,
+        );
+        sessionStorage.removeItem(
+          `shopif_asset_cache:${activeProject}-${resourceParam}`,
+        );
+      } catch {
+        // Session storage unavailable — continue with the API call.
+      }
+
       const { res, data } = await requestSnapshot({
         project: activeProject,
         direction: exportDirection,

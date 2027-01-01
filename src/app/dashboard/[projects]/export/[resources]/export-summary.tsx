@@ -1,7 +1,11 @@
 import { LifeBuoyIcon, Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ItemPreview } from "@/components";
-import { type PipelineState, ctaLabel, outputFormatLabel } from "./export-config";
+import {
+  type PipelineState,
+  ctaLabel,
+  outputFormatLabel,
+} from "./export-config";
 import type { ResourceKey } from "@/lib/sharedResources";
 
 /** Sidebar: export summary, generate CTA, reassurance copy, record preview. */

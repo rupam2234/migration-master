@@ -114,38 +114,67 @@ export function useCreditExport({
       // Process the job
       setPipeline((prev) => ({ ...prev, phase: "processing", processed: 0 }));
 
+      const CONCURRENCY = 3;
+
       for (;;) {
-        const res = await fetch(`/api/export-jobs/${jobId}/process`, {
-          method: "POST",
-        });
-        if (!res.ok && res.status !== 202) {
-          const err = await res.json().catch(() => null);
+        // Fire CONCURRENCY concurrent batch-processing requests.
+        // claimNextBatch is atomic (UPDATE ... WHERE processed = FALSE),
+        // so each request claims a distinct batch. No double-processing.
+        const promises = Array.from({ length: CONCURRENCY }, () =>
+          fetch(`/api/export-jobs/${jobId}/process`, {
+            method: "POST",
+          }),
+        );
+
+        const results = await Promise.all(promises);
+
+        let allDone = true;
+        let anyError = false;
+        let maxProcessed = 0;
+        let maxTotalBatches = 0;
+
+        for (const res of results) {
+          if (!res.ok && res.status !== 202) {
+            anyError = true;
+            break;
+          }
+
+          const state = await res.json().catch(() => null);
+          if (!state) {
+            anyError = true;
+            break;
+          }
+
+          if (state.processed && state.processed > maxProcessed) {
+            maxProcessed = state.processed;
+          }
+          if (state.total && state.total > maxTotalBatches) {
+            maxTotalBatches = state.total;
+          }
+
+          if (res.status === 202 || state.queued) {
+            allDone = false; // Still queued
+          } else if (!state.done) {
+            allDone = false; // More batches remain to be processed
+          }
+          // state.done === true means this request's batch is complete
+        }
+
+        if (anyError) {
           throw new Error(
-            err?.message ??
-              "We couldn’t prepare your export. Please try again.",
+            "We couldn’t complete your export. Please try again.",
           );
-        }
-
-        const state = await res.json().catch(() => null);
-        if (!state) {
-          throw new Error("We couldn’t prepare your export. Please try again.");
-        }
-
-        if (res.status === 202 || state.queued) {
-          setPipeline((prev) => ({ ...prev, phase: "processing" }));
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          continue;
         }
 
         setPipeline((prev) => ({
           ...prev,
-          processed: state.processed ?? prev.processed,
-          totalBatches: state.total ?? prev.totalBatches,
+          processed: maxProcessed,
+          totalBatches: maxTotalBatches || prev.totalBatches,
         }));
 
-        if (state.done) {
-          break;
-        }
+        if (allDone) break;
+
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
 
       // Download the results
@@ -161,10 +190,13 @@ export function useCreditExport({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download =
-        direction === "shopify_to_wp"
-          ? `${resourceKey}-wordpress-import.zip`
-          : `${resourceKey}-shopify-import.zip`;
+      // Use the filename from the server's Content-Disposition header so the
+      // correct extension (.csv for single-part exports) is preserved.
+      const serverFileName =
+        downloadRes.headers
+          .get("content-disposition")
+          ?.match(/filename="([^"]+)"/)?.[1] ?? "export.csv";
+      a.download = serverFileName;
       document.body.appendChild(a);
       a.click();
       a.remove();

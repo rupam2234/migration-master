@@ -98,6 +98,16 @@ sources:
   Worker fetches using `wooConsumerKey`/`wooConsumerSecret`, authenticated with
   `Authorization: Basic` against `wp-json/wc/v3/{resource}`.
 
+  For `products`, WooCommerce list payloads carry `variations: [123, 456]` —
+  numeric variation ids only. WooCommerce stores the real stock on each variation,
+  not on the parent, so the Worker expands those ids through
+  `GET /wp-json/wc/v3/products/{id}/variations/{variation_id}` (bounded
+  concurrency, per-request timeout) before publishing pages. A product whose
+  variation fetch fails keeps its numeric ids, so downstream validation and
+  export flag the gap instead of importing 0 stock silently. This is why every
+  downstream pipeline (CSV export, WXR, direct import) reads full variation
+  objects rather than inventing parent-level stock.
+
 WooCommerce credentials are supplied by the SaaS from `migration_connections`
 and are not persisted in the Worker beyond a single run's lifetime.
 

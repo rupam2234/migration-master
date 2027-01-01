@@ -120,9 +120,7 @@ export async function fetchWooCommercePage(input: {
   url.searchParams.set("page", String(input.pageNumber));
   url.searchParams.set("per_page", String(input.perPage ?? 50));
 
-  const basicAuth = btoa(
-    `${input.wooConsumerKey}:${input.wooConsumerSecret}`,
-  );
+  const basicAuth = btoa(`${input.wooConsumerKey}:${input.wooConsumerSecret}`);
 
   const response = await fetchImpl(url, {
     headers: {
@@ -180,5 +178,132 @@ export async function fetchWooCommerceChunk(input: {
   return pages;
 }
 
+const VARIATION_CONCURRENCY = 4;
+const VARIATION_TIMEOUT_MS = 15_000;
 
+type WooCommerceItem = Record<string, unknown>;
 
+function isRecord(value: unknown): value is WooCommerceItem {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNumericVariationId(value: unknown): boolean {
+  if (typeof value === "number") return Number.isInteger(value) && value > 0;
+  if (typeof value === "string") return /^[0-9]+$/.test(value.trim());
+  return false;
+}
+
+/** WooCommerce list payloads carry `variations: [123, 456]` — numeric ids, not objects. */
+function variationIdsOf(item: WooCommerceItem): number[] {
+  const variations = item.variations ?? item.variants;
+  if (!Array.isArray(variations)) return [];
+  const ids: number[] = [];
+  for (const entry of variations) {
+    if (!isNumericVariationId(entry)) continue;
+    const id = Number(entry);
+    if (Number.isFinite(id) && id > 0 && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+async function runWithConcurrency<T>(
+  tasks: Array<() => Promise<T>>,
+  limit: number,
+): Promise<T[]> {
+  const results = new Array<T>(tasks.length);
+  let index = 0;
+  const workers = Array.from(
+    { length: Math.min(limit, tasks.length) },
+    async () => {
+      for (;;) {
+        const current = index;
+        index += 1;
+        if (current >= tasks.length) return;
+        results[current] = await tasks[current]();
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * WooCommerce product payloads only carry variation ids. Shopify import needs
+ * the full variation objects (stock, SKU, weight, price, attributes), so fetch
+ * each id once and replace the numeric list with the full objects. A product
+ * whose variation fetch failed keeps its original ids so downstream validation
+ * and export can flag the gap instead of importing 0 stock silently.
+ */
+export async function expandWooCommerceProductVariations(input: {
+  items: unknown[];
+  sourceUrl: string;
+  wooConsumerKey: string;
+  wooConsumerSecret: string;
+  fetchImpl?: typeof fetch;
+}): Promise<unknown[]> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const baseUrl = new URL(input.sourceUrl);
+  const apiOrigin = `${baseUrl.origin}${baseUrl.pathname.replace(/\/+$/, "")}`;
+  const basicAuth = btoa(`${input.wooConsumerKey}:${input.wooConsumerSecret}`);
+
+  const targets = input.items
+    .filter(isRecord)
+    .filter((item) => {
+      const id = item.id ?? item.ID;
+      return id !== undefined && id !== null && variationIdsOf(item).length > 0;
+    })
+    .map((item) => ({ item, ids: variationIdsOf(item) }));
+
+  if (targets.length === 0) return input.items;
+
+  const tasks: Array<{ item: WooCommerceItem; id: number }> = [];
+  for (const { item, ids } of targets) {
+    for (const id of ids) tasks.push({ item, id });
+  }
+
+  const fetched = await runWithConcurrency(
+    tasks.map(({ item, id }) => async () => {
+      try {
+        const url = `${apiOrigin}/wp-json/wc/v3/products/${item.id}/variations/${id}`;
+        const response = await fetchImpl(url, {
+          headers: {
+            Accept: "application/json",
+            Authorization: `Basic ${basicAuth}`,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(VARIATION_TIMEOUT_MS),
+        });
+        if (!response.ok) return null;
+        const data = (await response.json()) as unknown;
+        return isRecord(data) ? data : null;
+      } catch {
+        return null;
+      }
+    }),
+    VARIATION_CONCURRENCY,
+  );
+
+  const byItem = new Map<WooCommerceItem, { id: number; variant: unknown }[]>();
+  tasks.forEach((task, i) => {
+    const list = byItem.get(task.item) ?? [];
+    list.push({ id: task.id, variant: fetched[i] });
+    byItem.set(task.item, list);
+  });
+
+  const replacements = new Map<WooCommerceItem, WooCommerceItem>();
+  for (const { item, ids } of targets) {
+    const list = byItem.get(item) ?? [];
+    if (
+      list.length !== ids.length ||
+      list.some((entry) => entry.variant === null)
+    ) {
+      continue;
+    }
+    const variants = list.map((entry) => entry.variant as WooCommerceItem);
+    replacements.set(item, { ...item, variations: variants, variants });
+  }
+
+  return input.items.map((item) =>
+    isRecord(item) && replacements.has(item) ? replacements.get(item)! : item,
+  );
+}

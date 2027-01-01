@@ -20,9 +20,12 @@ export function csvCell(value: unknown): string {
   return /[",\n\r]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
 }
 
+/** UTF-8 BOM so Excel/Google Sheets recognize UTF-8 encoding. */
+const BOM = "\uFEFF";
+
 /** Builds a CSV document from a header row and data rows. */
 export function toCsv(headers: string[], rows: unknown[][]): string {
-  const lines = [headers.map(csvCell).join(",")];
+  const lines = [BOM + headers.map(csvCell).join(",")];
 
   for (const row of rows) {
     lines.push(row.map(csvCell).join(","));

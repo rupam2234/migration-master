@@ -14,6 +14,7 @@ import {
 import {
   fetchWooCommerceChunk,
   fetchWordPressPostsChunk,
+  expandWooCommerceProductVariations,
 } from "./source";
 
 const WOOCOMMERCE_RESOURCES = new Set([
@@ -110,6 +111,22 @@ export class IngestionWorkflow extends WorkflowEntrypoint<
               firstPage,
               pageCount,
             });
+            // Products arrive with numeric variation ids only; expand them so
+            // downstream pipelines see full variation objects (SKU, stock,
+            // price, attributes) instead of 0 stock.
+            if (event.payload.resource === "products") {
+              pages = await Promise.all(
+                pages.map(async (page) => ({
+                  ...page,
+                  items: await expandWooCommerceProductVariations({
+                    items: page.items,
+                    sourceUrl: event.payload.sourceUrl,
+                    wooConsumerKey: wooKey,
+                    wooConsumerSecret: wooSecret,
+                  }),
+                })),
+              );
+            }
           } else {
             const encryptedToken = event.payload.encryptedSourceToken;
             if (!encryptedToken) {
@@ -193,7 +210,6 @@ export class IngestionWorkflow extends WorkflowEntrypoint<
           }
 
           return { nextChunk: commit.nextChunk, checksum };
-
         },
       );
       nextChunk = chunk.nextChunk;
@@ -233,5 +249,3 @@ export class IngestionWorkflow extends WorkflowEntrypoint<
     );
   }
 }
-
-

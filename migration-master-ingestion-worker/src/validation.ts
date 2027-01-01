@@ -52,6 +52,9 @@ export function parseRunRequest(
   const wooResources = new Set(["products", "customers", "coupons", "orders"]);
   const isWoo = wooResources.has(resource);
 
+  let wooConsumerKey: string | undefined;
+  let wooConsumerSecret: string | undefined;
+
   if (!isWoo) {
     // WordPress plugin resources require an encrypted source token
     if (
@@ -63,16 +66,18 @@ export function parseRunRequest(
     }
   } else {
     // WooCommerce resources require Basic Auth credentials
-    const wooConsumerKey = body.wooConsumerKey;
-    const wooConsumerSecret = body.wooConsumerSecret;
+    const key = body.wooConsumerKey;
+    const secret = body.wooConsumerSecret;
     if (
-      typeof wooConsumerKey !== "string" ||
-      wooConsumerKey.length < 1 ||
-      typeof wooConsumerSecret !== "string" ||
-      wooConsumerSecret.length < 1
+      typeof key !== "string" ||
+      key.length < 1 ||
+      typeof secret !== "string" ||
+      secret.length < 1
     ) {
       return invalid("WooCommerce consumer key and secret are required");
     }
+    wooConsumerKey = key;
+    wooConsumerSecret = secret;
   }
   if (
     typeof sourceHost !== "string" ||
@@ -87,13 +92,6 @@ export function parseRunRequest(
     !isAllowedSourceUrl(sourceUrl, sourceHost)
   ) {
     return invalid("sourceUrl must be HTTPS and match sourceHost");
-  }
-  if (
-    typeof sourceToken !== "string" ||
-    sourceToken.length < 16 ||
-    sourceToken.length > 512
-  ) {
-    return invalid("sourceToken format is invalid");
   }
   if (
     typeof totalPages !== "number" ||
@@ -114,7 +112,9 @@ export function parseRunRequest(
       resource,
       sourceHost,
       sourceUrl,
-      sourceToken,
+      sourceToken: typeof sourceToken === "string" ? sourceToken : "",
+      wooConsumerKey,
+      wooConsumerSecret,
       totalPages,
     },
   };

@@ -41,6 +41,16 @@ export async function POST(
       job.status !== "PAID" &&
       job.status !== "PROCESSING"
     ) {
+      // Job is already READY — all batches processed. Return done.
+      if (job.status === "READY") {
+        return NextResponse.json({
+          done: true,
+          status: "READY",
+          processed: job.processed_batches,
+          total: job.total_batches,
+          partCount: job.part_count,
+        });
+      }
       return NextResponse.json(
         { message: "This export is no longer active." },
         { status: 409 },

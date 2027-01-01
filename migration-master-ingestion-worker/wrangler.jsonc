@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "migration-master-ingestion",
   "main": "src/index.ts",
@@ -21,7 +21,6 @@
     "NEON_STORAGE_ENDPOINT": "https://br-damp-sky-ainf1ycl.storage.c-4.us-east-1.aws.neon.tech",
     "NEON_STORAGE_REGION": "us-east-1",
     "SAAS_URL": "https://migrationmaster.online",
-    "SAAS_PUBLISH_SECRET": "ingestion-publish-secret-change-me",
     "INGESTION_MAX_PAGES_PER_RUN": "10000",
     "INGESTION_CHUNK_SIZE": "10",
     "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300"
@@ -41,7 +40,6 @@
         "NEON_STORAGE_ENDPOINT": "https://br-blue-hat-ai64ajw1.storage.c-4.us-east-1.aws.neon.tech",
         "NEON_STORAGE_REGION": "us-east-1",
         "SAAS_URL": "https://migrationmaster.online",
-        "SAAS_PUBLISH_SECRET": "ingestion-publish-secret-change-me",
         "INGESTION_MAX_PAGES_PER_RUN": "10000",
         "INGESTION_CHUNK_SIZE": "10",
         "INGESTION_SIGNATURE_MAX_AGE_SECONDS": "300"

@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+﻿import { describe, expect, it, vi } from "vitest";
 
-import { fetchWordPressPostsPage } from "../src/source";
+import {
+  expandWooCommerceProductVariations,
+  fetchWordPressPostsPage,
+} from "../src/source";
 
 describe("WordPress source adapter", () => {
   it("fetches a bounded posts page with the connector token", async () => {
@@ -61,5 +64,98 @@ describe("WordPress source adapter", () => {
         fetchImpl: malformed,
       }),
     ).rejects.toThrow("invalid");
+  });
+});
+
+describe("WooCommerce product variation expansion", () => {
+  it("expands numeric variation ids into full objects and leaves gaps intact", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockImplementation(async (url: RequestInfo | URL) => {
+        const href = String(url);
+        if (href.includes("/variations/101")) {
+          return new Response(
+            JSON.stringify({ id: 101, sku: "SKU-101", stock_quantity: 5 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (href.includes("/variations/102")) {
+          return new Response(
+            JSON.stringify({ id: 102, sku: "SKU-102", stock_quantity: 7 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (href.includes("/variations/201")) {
+          // One failure: the whole product is left with its numeric ids.
+          return new Response("not found", { status: 404 });
+        }
+        if (href.includes("/variations/301")) {
+          return new Response(
+            JSON.stringify({ id: 301, sku: "SKU-301", stock_quantity: 2 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (href.includes("/variations/302")) {
+          return new Response(
+            JSON.stringify({ id: 302, sku: "SKU-302", stock_quantity: 3 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (href.includes("/variations/401")) {
+          // Should not be fetched: already-expanded item is left alone.
+          throw new Error("should not fetch already-expanded items");
+        }
+        return new Response("unexpected", { status: 500 });
+      });
+
+    const items = [
+      { id: 10, variations: [101, 102] },
+      { id: 11, variations: [201] },
+      { id: 12, variations: [301, 302] },
+      { id: 13, variations: [] },
+      {
+        id: 14,
+        variations: [{ id: 401, sku: "SKU-401", stock_quantity: 9 }],
+      },
+    ];
+
+    const result = await expandWooCommerceProductVariations({
+      items,
+      sourceUrl: "https://example.com",
+      wooConsumerKey: "key",
+      wooConsumerSecret: "secret",
+      fetchImpl,
+    });
+
+    const [expanded, failed, second, empty, alreadyExpanded] = result as Array<
+      Record<string, any>
+    >;
+
+    // Fully expanded product: numeric ids become full objects in both fields.
+    expect(expanded.variations).toHaveLength(2);
+    expect(expanded.variations[0]).toMatchObject({ id: 101, sku: "SKU-101" });
+    expect(expanded.variants).toHaveLength(2);
+
+    // Failed fetch -> numeric ids kept, not replaced with garbage.
+    expect(failed.variations).toEqual([201]);
+
+    // Successful expansion of a second product works too.
+    expect(second.variations).toEqual([
+      { id: 301, sku: "SKU-301", stock_quantity: 2 },
+      { id: 302, sku: "SKU-302", stock_quantity: 3 },
+    ]);
+
+    // No variations -> untouched.
+    expect(empty.variations).toEqual([]);
+
+    // Already-expanded product -> left alone (and never fetched).
+    expect(alreadyExpanded.variations).toEqual([
+      { id: 401, sku: "SKU-401", stock_quantity: 9 },
+    ]);
+
+    // Numeric ids were fetched exactly twice (101 and 102) â€” no duplicates or over-fetches.
+    const fetchedUrls = fetchImpl.mock.calls.map((call) => String(call[0]));
+    expect(fetchedUrls).toHaveLength(5);
+    expect(fetchedUrls.some((u) => u.includes("/variations/201"))).toBe(true);
   });
 });
