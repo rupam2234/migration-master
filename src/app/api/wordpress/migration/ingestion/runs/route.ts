@@ -7,8 +7,19 @@ import {
   getIngestionDatabase,
   startCloudflareIngestionRun,
 } from "@/lib/cloudflare-ingestion";
-import { fetchWordPressPluginPage, getWordPressSourceConnection } from "@/lib";
+import {
+  fetchWordPressPluginPage,
+  fetchWooCommercePage,
+  getWordPressSourceConnection,
+} from "@/lib";
 import { NextRequest, NextResponse } from "next/server";
+
+const WOOCOMMERCE_RESOURCES = new Set([
+  "products",
+  "customers",
+  "coupons",
+  "orders",
+]);
 
 export async function POST(req: NextRequest) {
   const projectName = req.headers.get("x-projectName")?.trim();
@@ -28,6 +39,31 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let body: { direction?: string; resource?: string };
+  try {
+    body = (await req.json()) ?? {};
+  } catch {
+    return NextResponse.json({ message: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const direction = body.direction;
+  const resource = body.resource;
+  if (
+    !direction ||
+    (direction !== "wp_to_shopify" && direction !== "shopify_to_wp")
+  ) {
+    return NextResponse.json(
+      { message: "direction must be 'wp_to_shopify' or 'shopify_to_wp'" },
+      { status: 400 },
+    );
+  }
+  if (!resource) {
+    return NextResponse.json(
+      { message: "resource is required" },
+      { status: 400 },
+    );
+  }
+
   const connection = await getWordPressSourceConnection({
     userId: user.id,
     projectName,
@@ -40,22 +76,60 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const firstPage = await fetchWordPressPluginPage<Record<string, unknown>>({
-      connection,
-      path: "posts",
-      params: { page: 1, per_page: 50 },
-    });
-    const pagination =
-      firstPage && "pagination" in firstPage
-        ? (firstPage.pagination as { total_pages?: number })
-        : undefined;
-    const totalPages = Math.max(1, Number(pagination?.total_pages) || 1);
+    const isWooCommerce = WOOCOMMERCE_RESOURCES.has(resource);
+    let totalPages: number;
+    let sourceToken: string | undefined;
+    let wooConsumerKey: string | undefined;
+    let wooConsumerSecret: string | undefined;
+
+    if (isWooCommerce) {
+      if (
+        !connection.wooConsumerKey ||
+        !connection.wooConsumerSecret
+      ) {
+        return NextResponse.json(
+          { message: "WooCommerce API credentials are not configured" },
+          { status: 400 },
+        );
+      }
+      const firstPage = await fetchWooCommercePage<Record<string, unknown>>({
+        connection,
+        resource: resource as "products" | "orders" | "customers" | "coupons",
+        page: 1,
+        perPage: 50,
+      });
+      totalPages = Math.max(
+        1,
+        firstPage.totalPages,
+      );
+      wooConsumerKey = connection.wooConsumerKey;
+      wooConsumerSecret = connection.wooConsumerSecret;
+    } else {
+      const firstPage = await fetchWordPressPluginPage<Record<string, unknown>>({
+        connection,
+        path: resource as
+          | "capabilities"
+          | "url-inventory"
+          | "posts"
+          | "pages"
+          | "media"
+          | "terms",
+        params: { page: 1, per_page: 50 },
+      });
+      const pagination =
+        firstPage && "pagination" in firstPage
+          ? (firstPage.pagination as { total_pages?: number })
+          : undefined;
+      totalPages = Math.max(1, Number(pagination?.total_pages) || 1);
+      sourceToken = connection.token;
+    }
+
     const sourceUrl = new URL(connection.siteUrl ?? "");
     const runId = createIngestionRunId({
       userId: user.id,
       projectId: connection.id,
-      direction: "wp_to_shopify",
-      resource: "posts",
+      direction: direction as "wp_to_shopify" | "shopify_to_wp",
+      resource,
       idempotencyKey,
     });
     const result = await startCloudflareIngestionRun(
@@ -64,11 +138,13 @@ export async function POST(req: NextRequest) {
         runId,
         userId: user.id,
         projectId: connection.id,
-        direction: "wp_to_shopify",
-        resource: "posts",
+        direction: direction as "wp_to_shopify" | "shopify_to_wp",
+        resource,
         sourceHost: sourceUrl.hostname.toLowerCase(),
         sourceUrl: sourceUrl.origin,
-        sourceToken: connection.token,
+        sourceToken,
+        wooConsumerKey,
+        wooConsumerSecret,
         totalPages,
       },
     );
@@ -106,7 +182,18 @@ export async function GET(req: NextRequest) {
     userId: user.id,
     projectName,
   });
-  if (!connection || !(await ownsRun(user.id, connection.id, runId))) {
+  const direction = req.nextUrl.searchParams.get("direction")?.trim();
+  const resource = req.nextUrl.searchParams.get("resource")?.trim();
+  if (!direction || !resource) {
+    return NextResponse.json(
+      { message: "direction and resource query params are required" },
+      { status: 400 },
+    );
+  }
+  if (
+    !connection ||
+    !(await ownsRun(user.id, connection.id, runId, direction, resource))
+  ) {
     return NextResponse.json({ message: "Run not found" }, { status: 404 });
   }
   try {
@@ -137,7 +224,18 @@ export async function DELETE(req: NextRequest) {
     userId: user.id,
     projectName,
   });
-  if (!connection || !(await ownsRun(user.id, connection.id, runId))) {
+  const direction = req.nextUrl.searchParams.get("direction")?.trim();
+  const resource = req.nextUrl.searchParams.get("resource")?.trim();
+  if (!direction || !resource) {
+    return NextResponse.json(
+      { message: "direction and resource query params are required" },
+      { status: 400 },
+    );
+  }
+  if (
+    !connection ||
+    !(await ownsRun(user.id, connection.id, runId, direction, resource))
+  ) {
     return NextResponse.json({ message: "Run not found" }, { status: 404 });
   }
   try {
@@ -156,6 +254,8 @@ async function ownsRun(
   userId: string,
   projectId: string,
   runId: string,
+  direction: string,
+  resource: string,
 ): Promise<boolean> {
   const rows = await getIngestionDatabase().query(
     `SELECT 1
@@ -163,10 +263,10 @@ async function ownsRun(
       WHERE id = $1::uuid
         AND user_id = $2::uuid
         AND project_id = $3
-        AND direction = 'wp_to_shopify'
-        AND resource = 'posts'
+        AND direction = $4
+        AND resource = $5
       LIMIT 1`,
-    [runId, userId, projectId],
+    [runId, userId, projectId, direction, resource],
   );
   return rows.length > 0;
 }

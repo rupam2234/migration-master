@@ -7,6 +7,7 @@ import {
 } from "@/lib/payment-system";
 import { getUserCreditBalance } from "@/lib/payment-utils";
 import { getCouponQuote } from "@/lib/coupon-service";
+import { notifyCreditPurchase } from "@/lib/admin-notifications";
 
 export async function POST(req: NextRequest) {
   try {
@@ -72,6 +73,21 @@ export async function POST(req: NextRequest) {
       paymentMethod,
       couponQuote,
     );
+
+    // Fire-and-forget admin notification (won't block response on failure)
+    notifyCreditPurchase({
+      userId: user.id,
+      userEmail: user.email,
+      credits: transaction.creditsRequested,
+      amount: transaction.isFree
+        ? 0
+        : transaction.currency === "INR"
+          ? transaction.amountInr
+          : transaction.amountUsd,
+      currency: transaction.currency,
+      isFree: transaction.isFree,
+      couponCode: transaction.coupon?.code ?? null,
+    }).catch(() => {}); // swallow any notification errors
 
     return NextResponse.json({
       success: true,

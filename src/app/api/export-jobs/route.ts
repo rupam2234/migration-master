@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
           totalBatches: active.total_batches,
           batchSize: PIPELINE_BATCH_SIZE,
           message:
-            "This export is already in progress. We’ll keep you updated here.",
+            "This export is already in progress. Weâ€™ll keep you updated here.",
         },
         { status: 200 },
       );
@@ -195,7 +195,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           message:
-            "This export is already in progress. We’ll keep you updated here.",
+            "This export is already in progress. Weâ€™ll keep you updated here.",
         },
         { status: 409 },
       );
@@ -216,14 +216,14 @@ export async function POST(req: NextRequest) {
     }
     if (message.includes("credit")) {
       return NextResponse.json(
-        { message: "We couldn’t confirm your credits. Please try again." },
+        { message: "We couldnâ€™t confirm your credits. Please try again." },
         { status: 409 },
       );
     }
 
     return NextResponse.json(
       {
-        message: "We couldn’t start your export. Please try again in a moment.",
+        message: "We couldnâ€™t start your export. Please try again in a moment.",
       },
       { status: 500 },
     );
@@ -234,7 +234,7 @@ export async function POST(req: NextRequest) {
  * Lists a shop's export jobs with every field the jobs screen needs in ONE
  * round trip: job rows + coupon + payment id + exported-item count. Folding
  * the old per-job detail request into this list keeps the whole page at a
- * single server request — aggregates are scoped to this shop's job ids so
+ * single server request â€” aggregates are scoped to this shop's job ids so
  * they stay bounded.
  */
 export async function GET(req: NextRequest) {
@@ -257,7 +257,7 @@ export async function GET(req: NextRequest) {
               c.discount_percent AS coupon_percent,
               j.processed_items AS exported_count,
               pt.transaction_id AS razorpay_payment_id
-       FROM export_pipeline_jobs j
+       FROM source_snapshots j
        LEFT JOIN payment_transactions pt ON pt.id = j.payment_transaction_id
        LEFT JOIN credit_coupons c ON c.id = pt.coupon_id
        WHERE j.user_id = $1 AND j.project = $2

@@ -76,6 +76,8 @@ export function useExportPipeline({
       ),
       processed: 0,
       error: null,
+      affectedProducts: null,
+      totalAffected: null,
       jobId: null,
     });
 
@@ -104,10 +106,16 @@ export function useExportPipeline({
 
       if (!createRes.ok) {
         const err = await createRes.json().catch(() => null);
-        throw new Error(
+        const error = new Error(
           err?.message ??
             "We couldn’t start your export. Please try again in a moment.",
         );
+        // Attach structured validation info if the server returned it.
+        if (err?.affectedProducts) {
+          (error as any).affectedProducts = err.affectedProducts;
+          (error as any).totalAffected = err.totalAffected;
+        }
+        throw error;
       }
 
       const created = await createRes.json();
@@ -141,7 +149,14 @@ export function useExportPipeline({
         });
         const state = await res.json().catch(() => null);
         if (!res.ok || !state) {
-          throw new Error(state?.message ?? "Failed to prepare import files");
+          const error = new Error(
+            state?.message ?? "Failed to prepare import files",
+          );
+          if (state?.affectedProducts) {
+            (error as any).affectedProducts = state.affectedProducts;
+            (error as any).totalAffected = state.totalAffected;
+          }
+          throw error;
         }
         setPipeline((prev) => ({
           ...prev,
@@ -188,6 +203,8 @@ export function useExportPipeline({
         ...prev,
         phase: "error",
         error: error?.message ?? "Export pipeline failed",
+        affectedProducts: error?.affectedProducts ?? null,
+        totalAffected: error?.totalAffected ?? null,
       }));
     } finally {
       setBusy(false);

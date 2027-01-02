@@ -88,10 +88,9 @@ async function startRun(
 
   const run = validation.value;
   try {
-    const encryptedSourceToken = await encryptSourceToken(
-      run.sourceToken,
-      env.INGESTION_AUTH_SECRET,
-    );
+    const encryptedSourceToken = run.sourceToken
+      ? await encryptSourceToken(run.sourceToken, env.INGESTION_AUTH_SECRET)
+      : undefined;
     const instance = await env.INGESTION_WORKFLOW.create({
       id: run.runId,
       params: {
@@ -103,6 +102,8 @@ async function startRun(
         sourceHost: run.sourceHost,
         sourceUrl: run.sourceUrl,
         encryptedSourceToken,
+        wooConsumerKey: run.wooConsumerKey,
+        wooConsumerSecret: run.wooConsumerSecret,
         totalPages: run.totalPages,
       },
       retention: {

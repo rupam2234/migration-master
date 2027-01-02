@@ -3,7 +3,7 @@
 - **Status:** Accepted — implemented
 - **Date:** 2026-12-18
 - **Decision:** Run resumable source ingestion in Cloudflare Workers and Workflows while Vercel remains the control plane, using Neon for durable run and snapshot truth and Neon Object Storage for immutable source payloads.
-- **Scope:** Migration Master SaaS, source ingestion, and Cloudflare deployment topology
+- **Scope:** Migration Master SaaS, source ingestion, Cloudflare deployment topology, WooCommerce and WordPress source data access
 
 ## Context
 
@@ -78,13 +78,59 @@ only for server-side ownership checks and does not give the browser access to
 a database URL. The Vercel application must not receive a Cloudflare account
 token.
 The Worker receives `DATABASE_URL`, `INGESTION_AUTH_SECRET`, the existing
-Upstash REST credentials, and branch-scoped Neon Object Storage credentials
-limited to `storage:read` and `storage:write`. Shopify credentials are not
-copied into the Worker.
+Upstash REST credentials, `SAAS_URL`, `SAAS_PUBLISH_SECRET`, and branch-scoped
+Neon Object Storage credentials limited to `storage:read` and
+`storage:write`. Shopify credentials are not copied into the Worker.
 
 The final Worker-to-Shopify-connector authenticated channel is a separate
 implementation decision. It must not weaken the connector's ownership of
 Shopify OAuth sessions or GraphQL execution.
+
+### Source data access
+
+Source ingestion supports both WordPress plugin and WooCommerce REST API
+sources:
+
+- **WordPress plugin resources** (`posts`, `pages`, `categories`/terms): The
+  Worker fetches using `sourceToken` (plugin token), authenticated with
+  `X-Migration-Master-Token` against `wp-json/migration-master/v1/{path}`.
+- **WooCommerce resources** (`products`, `customers`, `coupons`, `orders`): The
+  Worker fetches using `wooConsumerKey`/`wooConsumerSecret`, authenticated with
+  `Authorization: Basic` against `wp-json/wc/v3/{resource}`.
+
+  For `products`, WooCommerce list payloads carry `variations: [123, 456]` —
+  numeric variation ids only. WooCommerce stores the real stock on each variation,
+  not on the parent, so the Worker expands those ids through
+  `GET /wp-json/wc/v3/products/{id}/variations/{variation_id}` (bounded
+  concurrency, per-request timeout) before publishing pages. A product whose
+  variation fetch fails keeps its numeric ids, so downstream validation and
+  export flag the gap instead of importing 0 stock silently. This is why every
+  downstream pipeline (CSV export, WXR, direct import) reads full variation
+  objects rather than inventing parent-level stock.
+
+WooCommerce credentials are supplied by the SaaS from `migration_connections`
+and are not persisted in the Worker beyond a single run's lifetime.
+
+### Snapshot publication
+
+After each chunk is committed to `ingestion_page_commits`, the Worker calls
+`POST {SAAS_URL}/api/ingestion/publish` with the chunk's decompressed records,
+authenticated by `X-Ingestion-Publish-Secret` (configured as
+`SAAS_PUBLISH_SECRET` in both SaaS and Worker). The SaaS:
+
+1. Creates the `source_snapshots` row in `FETCHING` status on the first chunk
+   (`isFirst`), keyed by the ingestion `runId`.
+2. Appends the chunk's pages to `source_snapshot_pages` using the crawler's
+   actual page numbers (`pageNo`), so out-of-order or multi-request chunks
+   never collide.
+3. On the final chunk (`isFinal`), marks the snapshot `READY` with the real
+   `total_pages` from the Worker's payload, so downstream export and import
+   pipelines read every page.
+
+The snapshot is then consumed by the export pipeline
+(`src/lib/export-pipeline.ts`) for CSV/WXR generation and by the direct import
+route (`src/app/api/wordpress/migration/[resource]/import/route.ts`) for
+Shopify-bound writes.
 
 ### Snapshot publication and retention
 
@@ -170,3 +216,8 @@ idempotent cleanup job and optional lifecycle safety net.
 - Neon Object Storage creates a payload cleanup surface and must remain bounded
   by the 5 GB free-project allowance and object-operation limits.
 - Free-tier capacity remains unproven until representative load tests pass.
+- WooCommerce credentials pass through the SaaS to the Worker per run and are
+  not stored in the Worker beyond the run's lifetime.
+- The SaaS exposes `/api/ingestion/publish` as a Worker-facing endpoint for
+  publishing completed snapshot pages; it is HMAC-protected by
+  `SAAS_PUBLISH_SECRET`.

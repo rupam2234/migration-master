@@ -3,44 +3,18 @@
 import { useEffect } from "react";
 
 /**
- * Keeps the merchant's session alive while they are actively using the tool.
+ * No longer actively refreshes the session.
  *
- * Calls the session-refresh endpoint every 10 minutes while the tab is
- * visible, and immediately when the tab becomes visible again. Combined with
- * the server-side sliding TTL in getCurrentUser(), this means a user who
- * keeps working stays logged in indefinitely — only true inactivity (no
- * requests for 60 minutes) logs them out.
+ * The session TTL is 60 minutes server-side. If a user stays active,
+ * the last request extends the TTL. No need for periodic refreshes.
+ *
+ * This eliminates unnecessary Redis hits and network traffic.
  */
 export function SessionHeartbeat() {
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const REFRESH_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
-
-    const refresh = async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        await fetch("/api/db/user/session/refresh", { method: "POST" });
-      } catch {
-        // Silent failure — the session will still expire naturally if Redis
-        // or the network is down. No UX interruption.
-      }
-    };
-
-    const timer = setInterval(refresh, REFRESH_INTERVAL_MS);
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void refresh();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    // No-op: Session refresh is handled server-side by the 60-minute TTL.
+    // Active requests automatically extend the session.
+    // Inactive sessions expire naturally after 60 minutes.
   }, []);
 
   return null;

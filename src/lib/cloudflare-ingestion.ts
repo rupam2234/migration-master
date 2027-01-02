@@ -22,11 +22,13 @@ export type StartIngestionRunInput = {
   runId: string;
   userId: string;
   projectId: string;
-  direction: "wp_to_shopify";
-  resource: "posts";
+  direction: "wp_to_shopify" | "shopify_to_wp";
+  resource: string;
   sourceHost: string;
   sourceUrl: string;
-  sourceToken: string;
+  sourceToken?: string;
+  wooConsumerKey?: string;
+  wooConsumerSecret?: string;
   totalPages: number;
 };
 
@@ -68,7 +70,7 @@ export function getCloudflareIngestionConfig(): CloudflareIngestionConfig {
 export function createIngestionRunId(input: {
   userId: string;
   projectId: string;
-  direction: "wp_to_shopify";
+  direction: "wp_to_shopify" | "shopify_to_wp";
   resource: string;
   idempotencyKey: string;
 }): string {

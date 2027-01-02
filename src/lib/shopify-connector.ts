@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac } from "crypto";
 
 /**
  * Server-to-server client for the standalone Shopify connector.

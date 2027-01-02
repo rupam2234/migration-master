@@ -114,7 +114,12 @@ export function metafieldColumns(record: Record<string, unknown>): Array<{
     visibleCount += 1;
 
     // Flatten namespaced keys like `acf_headline` → `custom.acf_headline`.
-    const safeKey = rawKey.toLowerCase().replace(/[^a-z0-9_]+/g, "_");
+    // Shopify metafield keys: max 64 chars, lowercase alphanumeric + underscore.
+    const safeKey = rawKey
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 64);
     out.set(`Metafield: custom.${safeKey} [${TEXT_FIELD}]`, rendered);
   }
 

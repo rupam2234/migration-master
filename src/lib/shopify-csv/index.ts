@@ -1,9 +1,12 @@
 import type { WordPressResource } from "@/lib/sharedResources";
 import { blogPostsCsv, categoriesCsv } from "./posts";
+import { customersCsv } from "./customers";
+import { ordersCsv } from "./orders";
 import { pagesCsv } from "./pages";
 import { productsCsv } from "./products";
+import { redirectsCsv } from "./redirects";
 
-export { blogPostsCsv, categoriesCsv, pagesCsv, productsCsv };
+export { blogPostsCsv, categoriesCsv, customersCsv, ordersCsv, pagesCsv, productsCsv, redirectsCsv };
 export {
   metafieldColumns,
   collectMetafieldHeaders,
@@ -30,6 +33,8 @@ export const SHOPIFY_CSV_RESOURCES: WordPressResource[] = [
   "posts",
   "pages",
   "categories",
+  "customers",
+  "orders",
 ];
 
 /**
@@ -51,6 +56,10 @@ export function generateShopifyCsv(
       return pagesCsv(items);
     case "categories":
       return categoriesCsv(items);
+    case "customers":
+      return customersCsv(items);
+    case "orders":
+      return ordersCsv(items);
     default:
       throw new Error(
         `Shopify CSV export is not supported for resource "${resource}" yet`,

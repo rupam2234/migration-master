@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api";
 import { getPipelineJob } from "@/lib/export-pipeline";
+import { gunzipToString } from "@/lib/compression";
+
+const BOM = "\uFEFF";
+
+const DOWNLOAD_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Download-Options": "noopen",
+  "Cache-Control": "no-cache, no-store, must-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
 
 export async function GET(
   req: NextRequest,
@@ -29,12 +40,11 @@ export async function GET(
       );
     }
 
-    // Get all batches and create a zip file
     const { pool } = await import("@/lib");
     const parts = await pool.query(
       `SELECT part_number, filename, content
-       FROM export_job_parts
-       WHERE job_id = $1
+       FROM source_snapshot_parts
+       WHERE snapshot_id = $1
        ORDER BY part_number`,
       [params.id],
     );
@@ -49,19 +59,55 @@ export async function GET(
       );
     }
 
+    // Single part → serve raw CSV directly (fastest, no zip overhead)
+    if (parts.length === 1) {
+      const part = parts[0];
+      try {
+        const csv = gunzipToString(part.content);
+        const csvWithBom = BOM + csv;
+        const body = Buffer.from(csvWithBom, "utf8");
+        // Single part: drop "-part1" suffix from filename
+        const baseFilename = part.filename.replace(/-part\d+(?=\.[a-z]+$)/, "");
+      return new NextResponse(body, {
+          headers: {
+            ...DOWNLOAD_HEADERS,
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": `attachment; filename="${baseFilename}"`,
+            "Content-Length": String(body.byteLength),
+          },
+        });
+      } catch (err) {
+        console.error(`gunzip failed for part ${part.part_number}:`, err);
+        return NextResponse.json(
+          { message: "Export file is corrupted. Please re-export." },
+          { status: 500 },
+        );
+      }
+    }
+
+    // Multiple parts → gunzip each, then zip
     const JSZip = (await import("jszip")).default;
     const zip = new JSZip();
     for (const part of parts) {
-      const content = Buffer.from(part.content, "base64").toString("utf-8");
-      zip.file(part.filename, content);
+      try {
+        const csv = gunzipToString(part.content);
+        zip.file(part.filename, BOM + csv);
+      } catch (err) {
+        console.error(`[DOWNLOAD] gunzip failed for part ${part.part_number}:`, err);
+        return NextResponse.json(
+          { message: `Export part ${part.part_number} is corrupted. Please re-export.` },
+          { status: 500 }
+        );
+      }
     }
+    const zipBuffer = await zip.generateAsync({ type: "nodebuffer" });
 
-    const zipBlob = await zip.generateAsync({ type: "blob" });
-
-    return new NextResponse(zipBlob, {
+    return new NextResponse(new Uint8Array(zipBuffer), {
       headers: {
+        ...DOWNLOAD_HEADERS,
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="export-${params.id}.zip"`,
+        "Content-Length": String(zipBuffer.byteLength),
       },
     });
   } catch (error: any) {

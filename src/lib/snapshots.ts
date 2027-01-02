@@ -202,18 +202,19 @@ export async function searchSnapshot(
 
 /* ================================ writes ================================ */
 
-async function insertPages(snapshotId: string, pages: any[][]): Promise<void> {
-  // Multi-row inserts keep a 10k-record store at ~100 statements total
-  // instead of one round trip per page. `written` carries the page offset
-  // across groups so page numbers stay globally sequential.
-  let written = 0;
-
+async function insertPages(
+  snapshotId: string,
+  pages: Array<{ pageNo: number; items: any[] }>,
+): Promise<void> {
+  // Multi-row inserts keep a 10k-record store at ~100 statements total.
+  // Each page carries its own pageNo from the source crawler so chunks
+  // published out of order or in separate requests never collide.
   for (const group of chunk(pages, 50)) {
     const params: unknown[] = [snapshotId];
-    const tuples = group.map((items, index) => {
+    const tuples = group.map(({ pageNo, items }) => {
       const base = params.length;
       params.push(
-        written + index + 1,
+        pageNo,
         gzipToBase64(JSON.stringify(items)),
         items.length,
       );
@@ -222,11 +223,13 @@ async function insertPages(snapshotId: string, pages: any[][]): Promise<void> {
 
     await pool.query(
       `INSERT INTO source_snapshot_pages (snapshot_id, page_no, payload, item_count)
-       VALUES ${tuples.join(", ")}`,
+       VALUES ${tuples.join(", ")}
+       ON CONFLICT (snapshot_id, page_no) DO UPDATE SET
+         payload = EXCLUDED.payload,
+         item_count = EXCLUDED.item_count,
+         created_at = NOW()`,
       params,
     );
-
-    written += group.length;
   }
 }
 
@@ -235,6 +238,98 @@ async function insertPages(snapshotId: string, pages: any[][]): Promise<void> {
  * the same owner. Refresh is in-place (upsert on the unique owner index), so
  * snapshots never accumulate — at most one row per resource per project.
  */
+/**
+ * Creates a new snapshot row in FETCHING status without inserting pages.
+ * Used by the ingestion worker to initialize a snapshot before appending pages.
+ * `id` is optional — when omitted, a UUID is auto-generated. When provided
+ * (e.g. the ingestion run ID), it is used explicitly so callers can reference
+ * the snapshot by a known ID.
+ */
+export async function createSnapshotRow(input: {
+  id?: string;
+  userId: string;
+  project: string;
+  direction: string;
+  resource: string;
+  sourceHost?: string | null;
+}): Promise<SnapshotRow> {
+  // When an explicit id is provided (e.g. ingestion run ID), remove any
+  // conflicting existing snapshot for the same owner first. This guarantees
+  // the new row uses the requested id, so page inserts with snapshot_id = id
+  // satisfy the foreign key to source_snapshots(id).
+  if (input.id) {
+    await pool.query(
+      `DELETE FROM source_snapshots
+       WHERE user_id = $1 AND project = $2 AND direction = $3 AND resource = $4`,
+      [input.userId, input.project, input.direction, input.resource],
+    );
+  }
+
+  const created = (await pool.query(
+    `INSERT INTO source_snapshots
+       (id, user_id, project, direction, resource, status, page_size, source_host,
+        total_items, total_pages, error)
+      VALUES ($1, $2, $3, $4, $5, 'FETCHING', $6, $7, 0, 0, NULL)
+      RETURNING *`,
+    [
+      input.id ?? null,
+      input.userId,
+      input.project,
+      input.direction,
+      input.resource,
+      SNAPSHOT_PAGE_SIZE,
+      input.sourceHost ?? null,
+    ],
+  )) as SnapshotRow[];
+
+  return created[0];
+}
+
+/**
+ * Appends pages to an existing snapshot without changing its status.
+ * Each page carries its own pageNo so chunks published in separate
+ * requests never collide.
+ */
+export async function appendSnapshotPages(
+  snapshotId: string,
+  pages: Array<{ pageNo: number; items: any[] }>,
+): Promise<void> {
+  await insertPages(snapshotId, pages);
+}
+
+/**
+ * Marks a snapshot as READY with the final item and page counts.
+ */
+export async function finalizeSnapshot(
+  snapshotId: string,
+): Promise<SnapshotRow> {
+  // Compute real totals from the actual pages so the Worker doesn't need to
+  // track cumulative items across chunks.
+  const row = await pool.query(
+    `SELECT COALESCE(SUM(item_count), 0)::int AS total_items,
+            COUNT(*)::int AS total_pages
+       FROM source_snapshot_pages
+      WHERE snapshot_id = $1`,
+    [snapshotId],
+  );
+  const realItems = Number(row[0]?.total_items) || 0;
+  const realPages = Number(row[0]?.total_pages) || 0;
+
+  const ready = (await pool.query(
+    `UPDATE source_snapshots
+        SET status = 'READY',
+            total_items = $2,
+            total_pages = $3,
+            expires_at = NOW() + make_interval(hours => $4::int),
+            updated_at = NOW()
+      WHERE id = $1
+      RETURNING *`,
+    [snapshotId, realItems, realPages, SNAPSHOT_TTL_HOURS],
+  )) as SnapshotRow[];
+
+  return ready[0];
+}
+
 export async function saveSnapshot(input: {
   userId: string;
   project: string;
@@ -278,7 +373,10 @@ export async function saveSnapshot(input: {
     snapshot.id,
   ]);
 
-  await insertPages(snapshot.id, pages);
+  await insertPages(
+    snapshot.id,
+    pages.map((items, index) => ({ pageNo: index + 1, items })),
+  );
 
   const ready = (await pool.query(
     `UPDATE source_snapshots

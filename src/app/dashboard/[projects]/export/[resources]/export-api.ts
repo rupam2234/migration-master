@@ -47,11 +47,15 @@ function snapshotCacheKey(body: SnapshotRequest): string {
 export async function requestSnapshot(
   body: SnapshotRequest,
 ): Promise<SnapshotResponse> {
+  // A refresh must always hit the server — do not cache or reuse a promise.
+  if (body.refresh) {
+    return requestSnapshotUncached(body);
+  }
+
   const key = snapshotCacheKey(body);
   const cached = snapshotRequestCache.get(key);
 
   if (cached && cached.expiresAt > Date.now()) {
-    snapshotRequestCache.delete(key);
     return cached.promise;
   }
 

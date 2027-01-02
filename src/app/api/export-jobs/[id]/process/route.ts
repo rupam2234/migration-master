@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/api";
 import {
   activateExportJob,
   claimNextBatch,
+  ExportValidationError,
   failPipelineJob,
   finalizeIfComplete,
   getPipelineJob,
@@ -41,6 +42,16 @@ export async function POST(
       job.status !== "PAID" &&
       job.status !== "PROCESSING"
     ) {
+      // Job is already READY — all batches processed. Return done.
+      if (job.status === "READY") {
+        return NextResponse.json({
+          done: true,
+          status: "READY",
+          processed: job.processed_batches,
+          total: job.total_batches,
+          partCount: job.part_count,
+        });
+      }
       return NextResponse.json(
         { message: "This export is no longer active." },
         { status: 409 },
@@ -97,6 +108,21 @@ export async function POST(
     });
   } catch (err: any) {
     console.error("Failed to process batch:", err);
+
+    // Validation failures (e.g. missing inventory quantity) are fail-closed:
+    // return 422 with structured details so the frontend can render them.
+    if (err instanceof ExportValidationError) {
+      return NextResponse.json(
+        {
+          message: err.message,
+          errorCode: err.errorCode,
+          affectedProducts: err.affectedProducts,
+          totalAffected: err.affectedProducts.length,
+        },
+        { status: 422 },
+      );
+    }
+
     return NextResponse.json(
       {
         message:

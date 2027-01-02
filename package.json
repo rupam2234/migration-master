@@ -22,6 +22,7 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
     "@radix-ui/react-slot": "^1.1.0",
+    "@react-email/render": "0.0.17",
     "@upstash/redis": "^1.39.0",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",

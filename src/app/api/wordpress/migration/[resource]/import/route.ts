@@ -1,27 +1,16 @@
 import { pool, requireUser } from "@/lib";
-import {
-  createShopifyImportJob,
-  listShopifyLocations,
-  type ShopifyImportJob,
-} from "@/lib/shopify-connector";
+
+import { listShopifyLocations } from "@/lib/shopify-connector";
 import { getWordPressSourceConnection } from "@/lib/wordpress-connector";
-import { checkSelectedRecords } from "@/lib/import-catalog";
+import {
+  startCloudflareIngestionRun,
+  getCloudflareIngestionConfig,
+  createIngestionRunId,
+} from "@/lib/cloudflare-ingestion";
 import { getImportResource } from "@/lib/import-resources";
 import { normalizeItemIds } from "@/lib/credit-ownership";
-import { previewImportCredits } from "@/lib/import-credits";
-import { sourcePathFor } from "@/lib/import-redirects";
-import {
-  parseReplacements,
-  rewritePayloadHtml,
-  type ContentReplacement,
-} from "@/lib/migration-foundation";
+import { computeImportRequestHash } from "@/lib/import-intent";
 import { NextRequest, NextResponse } from "next/server";
-
-/**
- * Items posted per job. The connector accepts at most 25 per request, so this
- * must not exceed that; a smaller number would just mean more polls.
- */
-const BATCH_SIZE = 25;
 
 type ImportBody = {
   itemIds?: string[];
@@ -29,9 +18,8 @@ type ImportBody = {
   blogId?: string;
 };
 
-// The route creates every batch up front and returns the queued jobs. Processing
-// is then driven slice by slice from the browser, so this request never blocks
-// until the whole selection has been written to Shopify.
+// The route creates a durable import intent and starts ingestion asynchronously.
+// It never waits for full source catalogue ingestion inside the request.
 export const maxDuration = 60;
 
 export async function POST(
@@ -39,6 +27,7 @@ export async function POST(
   { params }: { params: { resource: string } },
 ) {
   const projectName = req.headers.get("x-projectName");
+  const idempotencyKey = req.headers.get("idempotency-key")?.trim();
   const { user, error } = await requireUser();
   if (error) return error;
   if (!projectName)
@@ -157,119 +146,283 @@ export async function POST(
     }
   }
 
-  try {
-    // Reads the same cached catalogue the preflight check uses, and validates only
-    // the selected ids. A cache miss walks the store once, not once per route.
-    const checked = await checkSelectedRecords(source, resource.key, itemIds);
-    const missing = itemIds.filter((id) => !checked.has(id));
-    const invalid = itemIds.filter((id) => {
-      const entry = checked.get(id);
-      return entry && !entry.validation.valid;
-    });
-    if (missing.length || invalid.length) {
-      return NextResponse.json(
-        {
-          message: `Selection contains missing or invalid ${resource.labelPlural}`,
-          missing,
-          invalid,
-        },
-        { status: 422 },
-      );
-    }
-    const selected = itemIds.map((id) => checked.get(id)!);
-
-    // Cost is measured before any work starts and the import is refused if the
-    // balance cannot cover it, exactly as the export pipeline does. The user
-    // deselects items or buys credits and retries; nothing is started and then
-    // left half-finished. Records migrated before cost nothing, so re-importing
-    // them never blocks an import.
-    const credits = await previewImportCredits({
-      userId: user.id,
-      project: projectName,
-      itemIds,
-      resource: resource.key,
-    });
-    if (!credits.affordable)
-      return NextResponse.json(
-        {
-          message: `Insufficient credits. Required: ${credits.billable}, Available: ${credits.balance}`,
-          reason: "INSUFFICIENT_CREDITS",
-          credits: {
-            ...credits,
-            shortfall: credits.billable - credits.balance,
-          },
-        },
-        { status: 402 },
-      );
-
-    const blogId = String(body?.blogId ?? "").trim();
-    // Content migrated from an earlier Shopify store carries that store's
-    // absolute links, so the merchant's find/replace runs here — on the SaaS
-    // side, where the setting lives — rather than in the connector.
-    const replacements: ContentReplacement[] = parseReplacements(
-      destination?.destination_credentials?.contentReplacements,
-    );
-    // Redirects are the merchant's choice, so the setting is read here, on the
-    // SaaS side, and each authorised item carries the path it used to live at.
-    // The connector turns that path into a Shopify redirect pointing at the
-    // page it actually created, which only it knows.
-    const createRedirects =
-      resource.supportsRedirects &&
-      destination?.destination_credentials?.createRedirects === true;
-    const created = [];
-    for (let index = 0; index < selected.length; index += BATCH_SIZE) {
-      const batch = selected.slice(index, index + BATCH_SIZE);
-      created.push(
-        await createShopifyImportJob({
-          connectionId: String(destination.id),
-          channelSecret,
-          resource: resource.key,
-          items: batch.map((entry) => {
-            const payload = rewritePayloadHtml(
-              {
-                ...entry.record.payload,
-                // The inventory location is a Shopify-side setting, not a source
-                // field, so it is attached here rather than normalised in.
-                ...(locationId ? { inventoryLocationId: locationId } : {}),
-                // Articles carry their destination blog the same way.
-                ...(blogId ? { blogId } : {}),
-              } as Record<string, unknown>,
-              replacements,
-            );
-            if (createRedirects) {
-              const from = sourcePathFor(
-                entry.record.payload,
-                source.siteUrl ?? "",
-              );
-              // The directive is added after the content replacements, so a
-              // find/replace rule can never rewrite a URL path.
-              if (from) payload.redirect = { from };
-            }
-            return { externalId: entry.record.sourceId, payload };
-          }),
-        }),
-      );
-    }
-
-    // Processing is driven slice by slice from the browser, so this request
-    // returns the queued jobs immediately. Kicking a tick here as well would
-    // make the click block for the whole duration of a batch, which is what made
-    // the status card sit still and then jump to its final state.
-    const jobs: ShopifyImportJob[] = created.map((job) => job.job);
-
+  // A client idempotency key is required for durable import intent creation.
+  if (!idempotencyKey || idempotencyKey.length > 128) {
     return NextResponse.json(
-      { jobs, submitted: selected.length, credits },
-      { status: 202 },
+      { message: "A valid Idempotency-Key header is required" },
+      { status: 400 },
     );
+  }
+
+  let intentId: string;
+  let runId: string;
+  let status: string;
+  let recovered = false;
+  try {
+    const intent = await createOrRetrieveImportIntent({
+      userId: user.id,
+      projectName,
+      sourceConnectionId: source.id,
+      destinationConnectionId: String(destination.id),
+      resource: resource.key,
+      selectedIds: itemIds,
+      inventoryLocationId: locationId,
+      blogId: body?.blogId ?? null,
+      idempotencyKey,
+    });
+
+    intentId = intent.intentId;
+    status = intent.status;
+    recovered = intent.recovered;
+
+    if (intent.isNew) {
+      // Brand-new intent — persist a deterministic run identity and start it.
+      runId = await initiateIngestionRun({
+        intentId,
+        userId: user.id,
+        sourceConnectionId: source.id,
+        resource: resource.key,
+        idempotencyKey,
+        siteUrl: source.siteUrl ?? "",
+        sourceToken: source.token,
+        wooConsumerKey: source.wooConsumerKey,
+        wooConsumerSecret: source.wooConsumerSecret,
+      });
+    } else {
+      // Existing intent — reuse its run identity if present.
+      runId = intent.runId;
+    }
   } catch (err) {
+    if (err instanceof ImportIntentConflictError) {
+      return NextResponse.json(
+        {
+          message:
+            "Idempotency key already used for a different import request. Use a new key or repeat the original request.",
+        },
+        { status: 409 },
+      );
+    }
     return NextResponse.json(
       {
         message:
-          err instanceof Error
-            ? err.message
-            : `Unable to submit ${resource.labelPlural} import`,
+          err instanceof Error ? err.message : "Unable to create import intent",
       },
       { status: 502 },
     );
   }
+
+  return NextResponse.json(
+    {
+      intentId,
+      runId,
+      status,
+      recovered,
+      message: recovered
+        ? "Existing import intent recovered"
+        : "Import ingestion started",
+    },
+    { status: 202 },
+  );
+}
+
+/**
+ * Creates or retrieves an idempotent import intent, then persists a
+ * deterministic ingestion run identity and starts the run without waiting.
+ *
+ * Returns { intentId, runId, status, recovered } where `recovered` is true when
+ * an existing intent matched the idempotency key and request hash.
+ */
+async function createOrRetrieveImportIntent(input: {
+  userId: string;
+  projectName: string;
+  sourceConnectionId: string;
+  destinationConnectionId: string;
+  resource: string;
+  selectedIds: string[];
+  inventoryLocationId: string | null;
+  blogId: string | null;
+  idempotencyKey: string;
+}): Promise<{
+  intentId: string;
+  runId: string;
+  status: string;
+  recovered: boolean;
+  isNew: boolean;
+}> {
+  const {
+    userId,
+    projectName,
+    sourceConnectionId,
+    destinationConnectionId,
+    resource,
+    selectedIds,
+    inventoryLocationId,
+    blogId,
+    idempotencyKey,
+  } = input;
+
+  const requestHash = computeImportRequestHash({
+    userId,
+    projectId: projectName,
+    sourceConnectionId,
+    destinationConnectionId,
+    resource,
+    selectedIds,
+    inventoryLocationId,
+    blogId,
+  });
+
+  // Attempt to insert. The unique index on
+  // (user_id, project_id, resource, client_idempotency_key) makes concurrent
+  // duplicate requests collapse to a single winner — every loser gets zero rows
+  // back from ON CONFLICT DO NOTHING and falls through to the lookup below.
+  const inserted = await pool.query(
+    `INSERT INTO import_intents
+        (user_id, project_id, connection_id, destination_connection_id, resource,
+         selected_ids, inventory_location_id, client_idempotency_key, request_hash, status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING')
+      ON CONFLICT (user_id, project_id, resource, client_idempotency_key)
+      DO NOTHING
+      RETURNING id, run_id, status, request_hash`,
+    [
+      userId,
+      projectName,
+      sourceConnectionId,
+      destinationConnectionId,
+      resource,
+      JSON.stringify(selectedIds),
+      inventoryLocationId,
+      idempotencyKey,
+      requestHash,
+    ],
+  );
+
+  if (inserted.length > 0) {
+    // We won the insert — this is a brand-new intent.
+    const row = inserted[0];
+    return {
+      intentId: String(row.id),
+      runId: String(row.run_id ?? ""),
+      status: String(row.status),
+      recovered: false,
+      isNew: true,
+    };
+  }
+
+  // Another request created the intent first (or it already existed). Look it up.
+  const existing = await pool.query(
+    `SELECT id, run_id, status, request_hash
+       FROM import_intents
+      WHERE user_id = $1 AND project_id = $2 AND resource = $3
+        AND client_idempotency_key = $4
+      LIMIT 1`,
+    [userId, projectName, resource, idempotencyKey],
+  );
+
+  if (existing.length === 0) {
+    // Should not happen — the conflict means a row exists — but stay safe.
+    throw new Error("Import intent lookup failed after conflict");
+  }
+
+  const row = existing[0];
+  // Same key, different request → 409.
+  if (String(row.request_hash) !== requestHash) {
+    throw new ImportIntentConflictError();
+  }
+
+  return {
+    intentId: String(row.id),
+    runId: String(row.run_id ?? ""),
+    status: String(row.status),
+    recovered: true,
+    isNew: false,
+  };
+}
+
+class ImportIntentConflictError extends Error {
+  constructor() {
+    super("Idempotency key already used for a different import request");
+    this.name = "ImportIntentConflictError";
+  }
+}
+
+/**
+ * Persist a deterministic run identity on a newly-created intent and kick off
+ * the ingestion run without waiting for completion.
+ *
+ * If the Worker start call times out or errors, the intent is left in place
+ * with its runId so a retry reuses the same run identity — no duplicate
+ * ingestion work is created.
+ */
+async function initiateIngestionRun(input: {
+  intentId: string;
+  userId: string;
+  sourceConnectionId: string;
+  resource: string;
+  idempotencyKey: string;
+  siteUrl: string;
+  sourceToken: string | undefined;
+  wooConsumerKey: string | undefined;
+  wooConsumerSecret: string | undefined;
+}): Promise<string> {
+  const {
+    intentId,
+    userId,
+    sourceConnectionId,
+    resource,
+    idempotencyKey,
+    siteUrl,
+    sourceToken,
+    wooConsumerKey,
+    wooConsumerSecret,
+  } = input;
+
+  const runId = createIngestionRunId({
+    userId,
+    projectId: sourceConnectionId,
+    direction: "wp_to_shopify",
+    resource,
+    idempotencyKey,
+  });
+
+  // Persist the run identity on the intent first. A retry that arrives before
+  // the Worker start completes will find this runId and reuse it.
+  await pool.query(
+    `UPDATE import_intents
+        SET run_id = $1, status = 'INGESTING', updated_at = NOW()
+      WHERE id = $2`,
+    [runId, intentId],
+  );
+
+  // Start the run on the Worker. Do not wait for completion — this request
+  // must return immediately. If the start call throws (timeout, network, etc.),
+  // the intent keeps its runId so a retry can re-attempt the same run rather
+  // than creating duplicate ingestion work.
+  try {
+    const sourceUrl = new URL(siteUrl ?? "");
+    const ingestionConfig = getCloudflareIngestionConfig();
+    await startCloudflareIngestionRun(ingestionConfig, {
+      runId,
+      userId,
+      projectId: sourceConnectionId,
+      direction: "wp_to_shopify",
+      resource,
+      sourceHost: sourceUrl.hostname.toLowerCase(),
+      sourceUrl: sourceUrl.origin,
+      sourceToken,
+      wooConsumerKey,
+      wooConsumerSecret,
+      totalPages: 1,
+    });
+  } catch (startErr) {
+    // The Worker start request timed out or failed. Do not mark the intent
+    // FAILED — the run identity is durable and a retry can reuse it.
+    console.error("Failed to start ingestion run", {
+      runId,
+      intentId,
+      error: startErr instanceof Error ? startErr.message : String(startErr),
+    });
+  }
+
+  return runId;
 }

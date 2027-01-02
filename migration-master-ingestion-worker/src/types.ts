@@ -9,6 +9,8 @@ export type IngestionRunRequest = {
   sourceHost: string;
   sourceUrl: string;
   sourceToken: string;
+  wooConsumerKey?: string;
+  wooConsumerSecret?: string;
   totalPages: number;
 };
 
@@ -20,7 +22,9 @@ export type IngestionWorkflowParams = {
   resource: string;
   sourceHost: string;
   sourceUrl: string;
-  encryptedSourceToken: string;
+  encryptedSourceToken?: string;
+  wooConsumerKey?: string;
+  wooConsumerSecret?: string;
   totalPages: number;
 };
 
@@ -46,4 +50,7 @@ export type Env = {
   INGESTION_MAX_PAGES_PER_RUN: string;
   INGESTION_CHUNK_SIZE: string;
   INGESTION_SIGNATURE_MAX_AGE_SECONDS: string;
+  SAAS_URL: string;
+  SAAS_PUBLISH_SECRET: string;
 };
+

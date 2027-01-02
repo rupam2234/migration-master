@@ -16,9 +16,32 @@ export type NormalizedProductVariant = {
   compareAtPrice: number | null;
   stockQuantity: number | null;
   manageStock: boolean;
+  manageStockSource: "explicit-true" | "explicit-false" | "inherits-parent" | "unspecified";
+  stockStatus: string | null;
   attributes: NormalizedProductVariantAttribute[];
   image: NormalizedProductImage | null;
 };
+
+/**
+ * Behavioural migration fidelity status.
+ *
+ * EXACT:        Original behaviour preserved and verified.
+ * EQUIVALENT:   Different implementation, same practical behaviour.
+ * PARTIAL:      Data transferred but behaviour differs.
+ * UNSUPPORTED:  No safe equivalent available.
+ */
+export type MigrationFidelityStatus = "EXACT" | "EQUIVALENT" | "PARTIAL" | "UNSUPPORTED";
+
+export interface MigrationWarning {
+  code: string;
+  message: string;
+  fidelity: MigrationFidelityStatus;
+  resource: string;
+  sourceId: string;
+  title: string;
+  details?: Record<string, unknown>;
+}
+
 export type NormalizedProduct = {
   sourceId: string;
   title: string;
@@ -36,6 +59,7 @@ export type NormalizedProduct = {
   compareAtPrice: number | null;
   stockQuantity: number | null;
   manageStock: boolean;
+  stockStatus: string | null;
   barcode: string;
   weight: number | null;
   weightUnit: string;
@@ -52,6 +76,9 @@ export type NormalizedProduct = {
   images: NormalizedProductImage[];
   variants: NormalizedProductVariant[];
   variationDetailsUnavailable?: boolean;
+  variationFetchErrors?: number[];
+  fidelityStatus?: MigrationFidelityStatus;
+  fidelityWarnings?: MigrationWarning[];
   seo: { title: string; description: string };
 };
 
@@ -94,6 +121,16 @@ function normalizeVariant(
         }))
         .filter((attribute) => attribute.name && attribute.value)
     : [];
+  const variantManageStockRaw = variant.manage_stock;
+  const manageStockSource =
+    variantManageStockRaw === true
+      ? "explicit-true"
+      : variantManageStockRaw === false
+        ? "explicit-false"
+        : variantManageStockRaw === "parent"
+          ? "inherits-parent"
+          : "unspecified";
+
   return {
     sourceId: text(variant.id ?? `variant-${index}`),
     sku: text(variant.sku),
@@ -102,7 +139,9 @@ function normalizeVariant(
     price: numberOrNull(variant.price ?? variant.regular_price),
     compareAtPrice: numberOrNull(variant.compare_at_price),
     stockQuantity: numberOrNull(variant.stock_quantity),
-    manageStock: variant.manage_stock === true,
+    manageStock: manageStockSource === "explicit-true",
+    manageStockSource,
+    stockStatus: text(variant.stock_status ?? null) || null,
     attributes,
     image: normalizeImage(variant.image, index),
   };
@@ -128,6 +167,45 @@ export function normalizeProduct(value: unknown): NormalizedProduct {
   const variations = rawVariations
     .filter((entry) => Object.keys(asRecord(entry)).length > 0)
     .map(normalizeVariant);
+
+  // Detect parent-managed shared inventory for variable products.
+  const parentManageStock = product.manage_stock === true;
+  const parentStockQty = numberOrNull(product.stock_quantity ?? product.qty);
+  const fidelityWarnings: MigrationWarning[] = [];
+  let fidelityStatus: MigrationFidelityStatus | undefined;
+
+  // Genuine parent-managed inventory: at least one variation explicitly
+  // inherits ("parent") or has unspecified management semantics.
+  // An explicitly unmanaged variation (manage_stock: false) does NOT trigger
+  // this warning — it is simply untracked.
+  const hasInheritedVariation = variations.some(
+    (variant) =>
+      variant.manageStockSource === "inherits-parent" ||
+      variant.manageStockSource === "unspecified",
+  );
+
+  if (parentManageStock && variations.length > 0 && hasInheritedVariation) {
+    fidelityStatus = "PARTIAL";
+    fidelityWarnings.push({
+      code: "PARENT_MANAGED_INVENTORY",
+      message:
+        "This product uses shared parent-level WooCommerce inventory. Shopify's native CSV inventory model cannot preserve shared inventory across variants. Migration Master assigns the parent quantity to the first variant and zero to the remaining variants to avoid multiplying stock. Other variants will appear out of stock until inventory is configured.",
+      fidelity: "PARTIAL",
+      resource: "products",
+      sourceId: text(product.id ?? product.ID),
+      title: text(product.name ?? product.title),
+      details: {
+        parentStockQuantity: parentStockQty,
+        variationCount: variations.length,
+        strategy: "first-variant-full-rest-zero",
+      },
+    });
+  } else if (variations.length > 0) {
+    fidelityStatus = "EXACT";
+  } else {
+    fidelityStatus = "EXACT";
+  }
+
   return {
     sourceId: text(product.id ?? product.ID),
     title: text(product.name ?? product.title),
@@ -154,6 +232,7 @@ export function normalizeProduct(value: unknown): NormalizedProduct {
     ),
     stockQuantity: numberOrNull(product.stock_quantity ?? product.qty),
     manageStock: product.manage_stock === true,
+    stockStatus: text(product.stock_status ?? null) || null,
     barcode: text(product.barcode ?? product.sku),
     weight: numberOrNull(product.weight),
     weightUnit: text(product.weight_unit ?? "kg"),
@@ -180,6 +259,15 @@ export function normalizeProduct(value: unknown): NormalizedProduct {
     variants: variations,
     variationDetailsUnavailable:
       rawVariations.length > 0 && variations.length === 0,
+    variationFetchErrors:
+      Array.isArray(product.variation_fetch_errors) &&
+      product.variation_fetch_errors.length > 0
+        ? product.variation_fetch_errors
+            .filter((id) => typeof id === "number")
+            .map((id) => id)
+        : undefined,
+    fidelityStatus,
+    fidelityWarnings: fidelityWarnings.length > 0 ? fidelityWarnings : undefined,
     seo: {
       title: text(
         product.seo_title ??
@@ -243,6 +331,17 @@ export function validateNormalizedProduct(
       "VARIATION_DETAILS_UNAVAILABLE",
       "WooCommerce returned variation IDs without variation details; import will use the parent product's default variant",
     );
+
+  // Parent-managed inventory without a valid quantity cannot be safely mapped
+  // to Shopify. Every tracked variant requires a numeric qty; a blank qty is
+  // invalid. Do not invent zero — surface an error instead.
+  if (product.manageStock && product.stockQuantity === null) {
+    add(
+      "error",
+      "PARENT_MANAGED_INVENTORY_QUANTITY_MISSING",
+      "WooCommerce indicates that this product manages shared inventory, but no valid stock quantity was provided. Migration Master cannot safely determine Shopify inventory. Please correct the stock quantity in WooCommerce and retry.",
+    );
+  }
   const variantSkus = product.variants
     .map((variant) => variant.sku)
     .filter(Boolean);
@@ -305,6 +404,19 @@ export function validateNormalizedProduct(
     add("warning", "MISSING_SEO_TITLE", "Product has no SEO title");
   if (!product.seo.description)
     add("warning", "MISSING_SEO_DESCRIPTION", "Product has no SEO description");
+
+  // Surface fidelity warnings as preflight issues so they appear in import
+  // reports. Avoid duplicates: skip if a warning with the same code already
+  // exists from normalization.
+  for (const warning of product.fidelityWarnings ?? []) {
+    const alreadyExists = issues.some(
+      (issue) => issue.code === warning.code,
+    );
+    if (!alreadyExists) {
+      add(warning.fidelity === "UNSUPPORTED" ? "error" : "warning", warning.code, warning.message);
+    }
+  }
+
   return { valid: !issues.some((issue) => issue.severity === "error"), issues };
 }
 

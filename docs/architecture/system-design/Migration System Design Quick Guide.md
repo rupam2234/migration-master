@@ -34,7 +34,8 @@ flowchart LR
 | ------------------------------------------------- | ----------------------- | ----------------------------------------------------------- |
 | User experience or merchant controls              | SaaS                    | Resource selection, progress display, publication approval  |
 | Migration policy                                  | SaaS                    | Preflight rules, batch planning, retry decisions, billing   |
-| Reading WordPress or WooCommerce data             | WordPress plugin        | Posts, pages, products, media, terms, capabilities          |
+| Reading WordPress plugin data             | WordPress plugin        | Posts, pages, categories/terms, capabilities          |
+| Reading WooCommerce data             | WordPress plugin / Cloudflare ingestion Worker | Products, customers, coupons, orders          |
 | Calling Shopify or storing Shopify OAuth tokens   | Shopify connector       | Product writes, media, inventory, redirects, rate limits    |
 | Cross-system architecture or component boundaries | Design document and ADR | New execution layer, changed data ownership, new deployment |
 

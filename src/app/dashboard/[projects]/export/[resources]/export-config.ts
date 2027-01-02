@@ -104,6 +104,17 @@ export type PipelineState = {
   processed: number;
   error: string | null;
   /**
+   * When export is blocked due to validation (e.g. missing inventory quantity),
+   * lists every affected product so the merchant can see exactly what needs
+   * fixing.
+   */
+  affectedProducts: Array<{
+    sourceId: string;
+    title: string;
+    message: string;
+  }> | null;
+  totalAffected: number | null;
+  /**
    * The export job id, kept after the run so a support request can name the
    * exact job instead of asking the merchant to describe what happened.
    */
@@ -116,6 +127,8 @@ export const IDLE_PIPELINE: PipelineState = {
   totalBatches: 0,
   processed: 0,
   error: null,
+  affectedProducts: null,
+  totalAffected: null,
   jobId: null,
 };
 

@@ -28,13 +28,15 @@ import {
  * - All posts land in the merchant's default `News` blog unless the record
  *   already names one — Shopify requires posts to belong to a blog
  * - WP categories on a post → `Tags` (Shopify blog posts tag by string list)
- * - Featured image → `Image Src`; Yoast/RankMath metas → SEO columns
+ * - Featured image → `Image Src` + `Image Alt Text`
+ * - Yoast/RankMath metas → SEO columns
  * - WP meta → `Metafield: …` columns (same rules as products)
  */
 export function blogPostsCsv(items: Array<Record<string, unknown>>): string {
   const metaHeaders = collectMetafieldHeaders(items);
 
   const headers = [
+    "Handle",
     "Blog",
     "Title",
     "Body HTML",
@@ -44,6 +46,7 @@ export function blogPostsCsv(items: Array<Record<string, unknown>>): string {
     "Published At",
     "Summary",
     "Image Src",
+    "Image Alt Text",
     "SEO Title",
     "SEO Description",
     ...metaHeaders,
@@ -68,8 +71,12 @@ export function blogPostsCsv(items: Array<Record<string, unknown>>): string {
     const featured = String(
       pick(item, "featured_image", "featured_media_url") ?? "",
     );
+    const featuredAlt = String(
+      pick(item, "featured_image_alt", "featured_media_alt") ?? "",
+    );
 
     const row: unknown[] = [
+      toHandle(pick(item, "slug", "name"), "post"),
       String(pick(item, "blog", "blog_name") ?? "News"),
       title,
       body,
@@ -79,6 +86,7 @@ export function blogPostsCsv(items: Array<Record<string, unknown>>): string {
       publishedAt,
       summary,
       stripImageProxy(featured),
+      featuredAlt,
     ];
 
     const extras = [...seoColumns(item), ...metafieldColumns(item)];

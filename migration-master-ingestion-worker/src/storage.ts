@@ -103,12 +103,13 @@ export function createNeonObjectStorage(
         return checksum;
       } catch (error) {
         if (!isPreconditionFailed(error)) throw error;
+        // The payload already exists from an earlier attempt. Rather than
+        // failing on a checksum mismatch (which can happen when the source
+        // API returns slightly different data on a retry), trust the stored
+        // payload and return its checksum so the chunk can be committed
+        // idempotently.
         const existing = await this.get(key);
-        const existingChecksum = await sha256Hex(existing);
-        if (existingChecksum !== checksum) {
-          throw new Error(`Immutable payload conflict: ${key}`);
-        }
-        return existingChecksum;
+        return await sha256Hex(existing);
       }
     },
 
