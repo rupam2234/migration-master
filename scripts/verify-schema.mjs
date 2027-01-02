@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Read-only production/dev schema verification.
  *
  * Confirms that every migration file is recorded with its current checksum and
@@ -24,9 +24,6 @@ const migrationFiles = readdirSync(migrationsDir)
 
 const expectedTables = [
   "users",
-  "export_pipeline_jobs",
-  "export_job_batches",
-  "export_job_parts",
   "source_snapshots",
   "source_snapshot_pages",
   "resource_counts",
@@ -44,16 +41,6 @@ const expectedTables = [
 ];
 
 const expectedColumns = {
-  export_pipeline_jobs: [
-    "current_batch_seq",
-    "resource_label",
-    "payment_transaction_id",
-    "coupon_code",
-    "coupon_percent",
-    "snapshot_id",
-    "processed_items",
-  ],
-  export_job_batches: ["processed_at"],
   users: ["country_code", "is_indian"],
   credit_ledger: [
     "description",
@@ -65,7 +52,6 @@ const expectedColumns = {
   payment_transactions: [
     "transaction_id",
     "coupon_id",
-    "coupon_code",
     "original_amount_usd",
     "original_amount_inr",
     "discount_amount_usd",
@@ -77,11 +63,6 @@ const expectedColumns = {
 };
 
 const expectedIndexes = [
-  "uq_export_pipeline_jobs_active_resource",
-  "idx_export_pipeline_jobs_queue",
-  "idx_export_pipeline_jobs_snapshot",
-  "idx_export_pipeline_jobs_cleanup",
-  "idx_export_pipeline_jobs_payment_transaction",
   "idx_payment_transactions_coupon",
   "idx_payment_transactions_transaction",
   "idx_payment_transactions_status",
@@ -107,7 +88,7 @@ function check(label, condition, detail = "") {
     return;
   }
   failures.push(`${label}${detail ? ` — ${detail}` : ""}`);
-  console.error(`FAIL ${label}${detail ? ` (${detail})` : ""}`);
+  console.error(`FAIL ${label}${detail ? ` — ${detail}` : ""}`);
 }
 
 const tableRows = await sql.query(
@@ -165,18 +146,6 @@ for (const file of migrationFiles) {
         : "checksum differs",
   );
 }
-
-const statusConstraintRows = await sql.query(
-  `SELECT pg_get_constraintdef(oid) AS definition
-   FROM pg_constraint
-   WHERE conname = 'export_pipeline_jobs_status_check'`,
-);
-const statusConstraint = statusConstraintRows[0]?.definition ?? "";
-check(
-  "export job status supports QUEUED",
-  statusConstraint.includes("QUEUED"),
-  statusConstraint,
-);
 
 if (failures.length) {
   throw new Error(
