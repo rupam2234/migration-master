@@ -10,7 +10,7 @@ CREATE INDEX IF NOT EXISTS idx_source_snapshots_user_project_direction_resource_
 -- Index for claimNextBatch() queries on source_snapshot_pages
 -- Filters by snapshot_id and processed status, orders by page_number
 CREATE INDEX IF NOT EXISTS idx_source_snapshot_pages_snapshot_processed_page
-    ON source_snapshot_pages (snapshot_id, processed, page_number);
+    ON source_snapshot_pages (snapshot_id, processed, page_no);
 
 -- Index for export pipeline job lookups by user
 CREATE INDEX IF NOT EXISTS idx_source_snapshots_user_id
