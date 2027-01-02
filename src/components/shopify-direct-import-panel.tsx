@@ -22,6 +22,12 @@ type CheckedRecord = {
   title: string;
   imageCount: number;
   valid: boolean;
+  issues?: Array<{
+    code: string;
+    message: string;
+    severity: "error" | "warning";
+  }>;
+  fidelityStatus?: "EXACT" | "EQUIVALENT" | "PARTIAL" | "UNSUPPORTED";
 };
 type Preflight = {
   counts: { valid: number; invalid: number; warnings: number };
@@ -1015,6 +1021,26 @@ export function ShopifyDirectImportPanel({
                 : `Shopify not ready: ${shopifyReasons[0] ?? "check connection"}`}
             </span>
           )}
+        </div>
+      )}
+
+      {preflight && preflight.records.some((r) => r.issues?.length) && (
+        <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
+          <p className="text-xs font-medium text-amber-900 mb-1">
+            Inventory warnings
+          </p>
+          <ul className="text-xs space-y-1 text-amber-800">
+            {preflight.records
+              .filter((r) => r.issues?.length)
+              .flatMap((r) =>
+                r.issues!.map((issue) => (
+                  <li key={`${r.sourceId}-${issue.code}`}>
+                    <strong>{r.title} ({r.sourceId}):</strong>{" "}
+                    {issue.message}
+                  </li>
+                )),
+              )}
+          </ul>
         </div>
       )}
 

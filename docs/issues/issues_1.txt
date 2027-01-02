@@ -1,0 +1,185 @@
+# Migration Master
+## WooCommerce → Shopify: Migration Quality Backlog & Implementation Plan
+
+**Scope:** Product migration  
+**Target:** Improve data accuracy, prevent silent data loss, and reduce manual correction after migration.
+
+---
+
+## 1. Problem backlog
+
+### P0 — Critical migration issues
+
+**P0.1 — Inventory tracking and stock quantities**
+
+**Observed problem:** Products can arrive in Shopify with zero inventory even when WooCommerce has stock.
+
+Potential causes identified in the current implementation:
+
+- Variant-level `manage_stock: false` can override parent-level `manage_stock: true`.
+- WooCommerce may manage stock at the parent product level rather than separately for every variation.
+- WooCommerce can report `instock` without providing a managed numeric quantity.
+- Shopify's inventory tracker and quantity fields need to be mapped consistently.
+
+**Required outcome:**
+
+- Preserve whether inventory is managed.
+- Preserve valid source quantities.
+- Correctly handle parent-managed and variation-managed stock.
+- Never duplicate a shared parent quantity across every variation.
+- Do not invent quantities when the source does not provide them.
+- Handle out-of-stock and backorder states deliberately.
+- Report ambiguous inventory rather than silently producing misleading results.
+
+**P0.2 — Incomplete or silently missing variations**
+
+**Observed problem:** The ingestion worker can fail to fetch a WooCommerce variation and continue with incomplete variation data.
+
+Potential consequences:
+
+- Missing product variants.
+- Incomplete Shopify product CSVs.
+- Incorrect variant counts.
+- Customers discovering missing options after migration.
+
+**Required outcome:**
+
+- Fetch all variation records reliably.
+- Detect failed variation fetches.
+- Validate the final variation count against the source.
+- Never silently export a product as complete when variation data is missing.
+- Provide actionable errors and warnings.
+- Preserve valid products while clearly identifying incomplete ones, where safe.
+
+### P1 — Product structure and collection issues
+
+**P1.1 — WordPress categories mapped to Shopify Product Type**
+
+WordPress categories currently appear in Shopify's `Type` field.
+
+Required: Keep Shopify Product Type separate from WordPress category membership. Preserve WordPress categories in an appropriate representation, such as tags and collection rules.
+
+**P1.2 — Empty Shopify collections**
+
+Collections can be created without products or rules connecting products to them.
+
+Required: Preserve category membership and generate appropriate Shopify collections, including rules where supported by the selected import method.
+
+**P1.3 — Multiple category membership**
+
+A product can belong to several WooCommerce categories.
+
+Required: Preserve all category relationships, including nested categories where applicable.
+
+**P1.4 — Missing stock-status semantics**
+
+WooCommerce can report `instock`, `outofstock`, or `onbackorder` without a managed quantity.
+
+Required: Define explicit translation rules for these states rather than assuming a missing quantity means zero available stock.
+
+### P2 — Reliability and edge-case hardening
+
+- Prevent duplicate variations and repeated product imports.
+- Handle products with no variations, one variation, and many variations.
+- Handle missing or malformed variation records.
+- Handle parent-level shared inventory.
+- Handle backorders and out-of-stock products.
+- Handle products with no categories or multiple categories.
+- Handle category names with special characters and duplicate names.
+- Validate generated CSV files before making them available.
+- Include source, exported, skipped, and failed product/variant counts in migration reporting.
+
+---
+
+## 2. Immediate implementation scope
+
+Implement only P0.1 and P0.2 in this cycle.
+
+### Task A — Make variation ingestion complete and reliable
+
+1. Inspect the current WooCommerce variation fetching and expansion logic.
+2. Identify every path where a variation fetch can fail.
+3. Replace silent fallback behavior with explicit failure handling.
+4. Validate that every expected variation has been fetched and represented.
+5. Ensure the Shopify CSV generator receives complete variation objects.
+6. Add clear error information identifying the affected parent product and variation.
+7. Do not silently fall back to exporting a variable product as a single-variant product when its variations could not be retrieved.
+8. Add tests for successful fetching, partial failures, missing records, and products with no variations.
+
+### Task B — Correct inventory mapping
+
+1. Inspect the WooCommerce source fields available for parent products and variations.
+2. Inspect how the Shopify CSV generator currently calculates:
+   - `Variant Inventory Tracker`
+   - `Variant Inventory Qty`
+   - `Variant Inventory Policy`
+3. Correct the precedence between parent-level and variant-level `manage_stock`.
+4. Handle shared parent inventory without copying the same quantity to every variation.
+5. Preserve variant-specific quantities when WooCommerce manages stock at variation level.
+6. Handle products with unmanaged stock and missing quantities explicitly.
+7. Do not convert `instock` into an invented numeric quantity.
+8. Add clear handling for out-of-stock and backorder states.
+9. If the source data is ambiguous, flag it instead of silently guessing.
+
+---
+
+## 3. Required tests
+
+Tests must cover the actual generated Shopify CSV rows, not only intermediate helper functions.
+
+**Variation tests**
+
+- All variations fetch successfully.
+- One variation fetch fails.
+- Multiple variation fetches fail.
+- A variation record is missing.
+- A product has no variations.
+- A product has one variation.
+- A product has multiple variations.
+- The generated CSV does not silently omit expected variants.
+
+**Inventory tests**
+
+- Parent manages stock; variation does not.
+- Variation manages its own stock.
+- Parent and variation have conflicting stock-management values.
+- Parent has shared stock across multiple variations.
+- Variation has its own quantity.
+- Stock management is disabled but source status is `instock`.
+- Source status is `outofstock`.
+- Source status is `onbackorder`.
+- Quantity is missing or null.
+- Quantity is zero.
+
+For each test, verify the generated inventory tracker, quantity, and policy fields.
+
+---
+
+## 4. Implementation rules
+
+- Work on the existing `dev` branch.
+- Inspect the current implementation before changing it.
+- Preserve existing Shopify and WooCommerce migration behavior outside this scope.
+- Do not introduce unrelated refactoring.
+- Do not hardcode assumptions about WooCommerce stock behavior.
+- Do not silently discard source data.
+- Add regression tests for every bug fixed.
+- Keep the implementation compatible with the existing architecture.
+- Report any decisions that require a product-level inventory policy rather than making assumptions.
+
+---
+
+## 5. Definition of done
+
+This work is complete only when:
+
+1. Every expected variation is either exported or explicitly reported as incomplete.
+2. No variation-fetch failure is silently hidden.
+3. Parent-level inventory is not accidentally duplicated across variants.
+4. Variant-level inventory is preserved correctly.
+5. Unmanaged stock is not assigned an invented quantity.
+6. Generated CSV tests demonstrate the expected output.
+7. Existing migration tests continue to pass.
+8. Cline provides a summary of changed files, tests run, remaining limitations, and any decisions requiring product input.
+
+**Important:** Do not start the category/collection fixes in this implementation cycle. They are the next priority after inventory and variation reliability are verified.

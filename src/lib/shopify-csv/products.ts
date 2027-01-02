@@ -11,6 +11,146 @@ import {
   metafieldColumns,
   seoColumns,
 } from "./metafields";
+import {
+  normalizeProduct,
+  validateNormalizedProduct,
+  type ProductValidationIssue,
+} from "../migration-products";
+
+/**
+ * Inventory mapping rules for WooCommerce → Shopify CSV.
+ *
+ * Precedence:
+ *   1. Variant-level `manage_stock` is authoritative when explicitly set.
+ *   2. Falls back to parent-level `manage_stock` when variant does not manage.
+ *
+ * Never duplicate a shared parent quantity across every variation — the parent
+ * quantity is placed only on the first variant row so Shopify does not inflate
+ * total inventory by N×.
+ *
+ * Never invent a quantity when the source does not provide one. Missing/null
+ * quantities are left empty (Shopify treats blank as "do not track" for that
+ * variant row).
+ *
+ * Shopify requires a numeric quantity for every tracked variant. For parent-
+ * managed variable products, non-first variants receive quantity 0 rather than
+ * a blank value, so every tracked row has a valid numeric quantity. This is a
+ * conservative fallback that prevents overselling but causes non-first
+ * variants to appear out of stock until inventory is configured.
+ *
+ * `stock_status` (`instock` | `outofstock` | `onbackorder`) is mapped
+ * deliberately rather than assuming a missing quantity means zero.
+ */
+interface InventoryMapping {
+  tracker: string;
+  qty: string;
+  policy: string;
+}
+
+function mapVariantInventory(
+  variant: Record<string, unknown>,
+  parent: Record<string, unknown>,
+  isFirstVariant: boolean,
+): InventoryMapping {
+  // WooCommerce variation `manage_stock` can be:
+  //   true   → variation manages its own stock
+  //   false  → variation does NOT independently manage stock
+  //   "parent" → inherits parent's stock-management setting and quantity
+  //   missing/undefined → fall back to parent (not treated as explicit false)
+  const variantManageStockRaw = variant.manage_stock;
+  const variantManageStock =
+    variantManageStockRaw === true
+      ? true
+      : variantManageStockRaw === false
+        ? false
+        : variantManageStockRaw === "parent"
+          ? "parent"
+          : null;
+
+  const parentManageStock = parent.manage_stock === true;
+  const parentStockQty = pick(
+    parent,
+    "stock_quantity",
+    "stockQuantity",
+    "stock_qty",
+    "stock",
+    "quantity",
+    "qty",
+  );
+  const parentStockQtyValid =
+    parentStockQty !== undefined &&
+    parentStockQty !== null &&
+    parentStockQty !== "" &&
+    Number.isFinite(Number(parentStockQty));
+  const variantStockQty = pick(
+    variant,
+    "stock_quantity",
+    "stockQuantity",
+    "stock_qty",
+    "stock",
+    "quantity",
+    "qty",
+  );
+  const parentStockStatus = pick(parent, "stock_status") ?? "";
+  const variantStockStatus = pick(variant, "stock_status") ?? "";
+  const effectiveStockStatus =
+    variantStockStatus || parentStockStatus || "";
+
+  let trackInventory = false;
+  let effectiveQty: unknown = undefined;
+
+  if (variantManageStock === true) {
+    // Variant explicitly manages its own stock.
+    trackInventory = true;
+    effectiveQty = variantStockQty;
+  } else if (variantManageStock === false) {
+    // Variant explicitly does NOT manage stock — do not track,
+    // even if parent manages stock. Variant-level false is authoritative.
+    trackInventory = false;
+    effectiveQty = undefined;
+  } else if (variantManageStock === "parent") {
+    // Inherit parent's stock-management setting and quantity.
+    // Do not track when the parent quantity is missing — Shopify requires a
+    // numeric qty for every tracked variant.
+    if (parentManageStock && parentStockQtyValid) {
+      trackInventory = true;
+      effectiveQty = isFirstVariant ? parentStockQty : 0;
+    }
+    // else: parent does not manage, or qty is missing → don't track.
+  } else {
+    // variant.manage_stock is missing/undefined → fall back to parent.
+    if (parentManageStock && parentStockQtyValid) {
+      trackInventory = true;
+      effectiveQty = isFirstVariant ? parentStockQty : 0;
+    }
+    // else: parent does not manage, or qty is missing → don't track.
+  }
+
+  // Only populate Variant Inventory Policy when inventory tracking is enabled.
+  let policy = "";
+  if (trackInventory) {
+    const status = String(effectiveStockStatus).toLowerCase();
+    if (status === "onbackorder") {
+      policy = "continue";
+    } else if (status === "outofstock" || status === "instock") {
+      policy = "deny";
+    }
+  }
+
+  let qtyStr = "";
+  if (effectiveQty !== undefined && effectiveQty !== null && effectiveQty !== "") {
+    const num = Number(effectiveQty);
+    if (Number.isFinite(num)) {
+      qtyStr = String(num);
+    }
+  }
+
+  return {
+    tracker: trackInventory ? "shopify" : "",
+    qty: qtyStr,
+    policy,
+  };
+}
 
 export function productsCsv(items: Array<Record<string, unknown>>): string {
   const metaHeaders = collectMetafieldHeaders(items);
@@ -51,6 +191,22 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
   ];
   const rows: unknown[][] = [];
   for (const item of items) {
+    // Server-side validation: products with missing/invalid parent-managed
+    // inventory must never reach Shopify as untracked. Normalise and validate
+    // each product before generating CSV rows.
+    const normalized = normalizeProduct(item);
+    const validation = validateNormalizedProduct(normalized);
+    const hasMissingQtyError = validation.issues.some(
+      (issue: ProductValidationIssue) =>
+        issue.code === "PARENT_MANAGED_INVENTORY_QUANTITY_MISSING" &&
+        issue.severity === "error",
+    );
+    if (hasMissingQtyError) {
+      throw new Error(
+        `Product "${normalized.title}" (ID: ${normalized.sourceId}) has missing or invalid parent-managed inventory quantity. Correct the stock quantity in WooCommerce and retry.`,
+      );
+    }
+
     const handle = toHandle(
       pick(item, "handle", "slug", "name", "title"),
       "product",
@@ -97,6 +253,12 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
       if (optionNames.length >= 3) break;
     }
     if (optionNames.length === 0) optionNames.push("Title");
+    // Detect incomplete variation data: the ingestion layer marks products
+    // with `variation_fetch_errors` when some variations could not be fetched.
+    // We surface this in the CSV so merchants never silently receive
+    // incomplete product data.
+    const hasVariationErrors = Array.isArray(item.variation_fetch_errors)
+      && item.variation_fetch_errors.length > 0;
     for (let vi = 0; vi < variants.length; vi++) {
       const variant = variants[vi];
       const variantAttrs: Record<string, string> = {};
@@ -125,33 +287,18 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
         String(pick(variant, "sku", "invId") ?? ""),
         String(pick(variant, "weight_g", "weight") ?? "0"),
         pick(item, "weight_unit") ?? "KILOGRAMS",
-        (pick(variant, "manage_stock") ?? pick(item, "manage_stock"))
-          ? "shopify"
-          : "",
-        String(
-          pick(
-            variant,
-            "stock_quantity",
-            "stockQuantity",
-            "stock_qty",
-            "stock",
-            "quantity",
-            "qty",
-          ) ??
-            pick(
-              item,
-              "stock_quantity",
-              "stockQuantity",
-              "stock_qty",
-              "stock",
-              "quantity",
-              "qty",
-            ) ??
-            "",
-        ),
-        (pick(variant, "manage_stock") ?? pick(item, "manage_stock"))
-          ? "deny"
-          : "",
+        (() => {
+          const inv = mapVariantInventory(variant, item, vi === 0);
+          return inv.tracker;
+        })(),
+        (() => {
+          const inv = mapVariantInventory(variant, item, vi === 0);
+          return inv.qty;
+        })(),
+        (() => {
+          const inv = mapVariantInventory(variant, item, vi === 0);
+          return inv.policy;
+        })(),
         "manual",
         String(pick(variant, "price", "regular_price") ?? "0"),
         String(pick(variant, "compare_at_price", "sale_price") ?? ""),
@@ -171,10 +318,25 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
           const position = headers.indexOf(column);
           if (position >= 0) row[position] = value;
         }
+        if (hasVariationErrors) {
+          const failedIds = (item.variation_fetch_errors as number[]).join(
+            ", ",
+          );
+          const warning = `[Migration Master] Incomplete variation data: ${failedIds} variation(s) could not be fetched from WooCommerce.`;
+          const seoDescPos = headers.indexOf("SEO Description");
+          if (seoDescPos >= 0) {
+            const existing = String(row[seoDescPos] ?? "");
+            row[seoDescPos] = existing
+              ? `${existing} ${warning}`
+              : warning;
+          }
+        }
       }
       rows.push(row);
     }
     if (variants.length === 0) {
+      // Product with no variations — map inventory at the product level.
+      const inv = mapVariantInventory({}, item, true);
       const row: unknown[] = [
         handle,
         title,
@@ -194,19 +356,9 @@ export function productsCsv(items: Array<Record<string, unknown>>): string {
         String(pick(item, "sku", "invId") ?? ""),
         String(pick(item, "weight_g", "weight") ?? "0"),
         pick(item, "weight_unit") ?? "KILOGRAMS",
-        pick(item, "manage_stock") ? "shopify" : "",
-        String(
-          pick(
-            item,
-            "stock_quantity",
-            "stockQuantity",
-            "stock_qty",
-            "stock",
-            "quantity",
-            "qty",
-          ) ?? "",
-        ),
-        pick(item, "manage_stock") ? "deny" : "",
+        inv.tracker,
+        inv.qty,
+        inv.policy,
         "manual",
         String(pick(item, "price", "regular_price") ?? "0"),
         String(pick(item, "compare_at_price", "sale_price") ?? ""),

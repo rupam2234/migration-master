@@ -25,6 +25,11 @@ import {
   quoteOwnedCredits,
 } from "./credit-ownership";
 import { deductCreditsForExport } from "./payment-utils";
+import {
+  normalizeProduct,
+  validateNormalizedProduct,
+  type ProductValidationIssue,
+} from "./migration-products";
 
 /** Single batch size for uploads + transforms. One job process call = one batch. */
 export const PIPELINE_BATCH_SIZE = 150;
@@ -472,6 +477,35 @@ export function generateShopifyCSV(
 }
 
 /**
+ * Structured error thrown when export validation fails. Carries details about
+ * every affected product so the frontend can render an actionable message.
+ */
+export class ExportValidationError extends Error {
+  readonly statusCode = 422;
+  readonly errorCode: string;
+  readonly affectedProducts: Array<{
+    sourceId: string;
+    title: string;
+    message: string;
+  }>;
+
+  constructor(
+    errorCode: string,
+    message: string,
+    affectedProducts: Array<{
+      sourceId: string;
+      title: string;
+      message: string;
+    }>,
+  ) {
+    super(message);
+    this.name = "ExportValidationError";
+    this.errorCode = errorCode;
+    this.affectedProducts = affectedProducts;
+  }
+}
+
+/**
  * Seeds a job's source batches directly from a snapshot, so the browser no
  * longer uploads records.
  *
@@ -501,12 +535,57 @@ export async function seedJobBatchesFromSnapshot(input: {
   const selectAll = input.selection === "all";
 
   // `input.selection` is `"all" | { ids: string[] }`. When it's not "all",
-  // it must be the ids object ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â narrow with a guard so TypeScript sees it.
+  // it must be the ids object — narrow with a guard so TypeScript sees it.
   const wanted =
     selectAll || typeof input.selection !== "object"
       ? null
       : new Set(input.selection.ids);
 
+  // ── Phase 1: Read all selected items and validate inventory ---------------
+  // Fail closed: if any product has missing/invalid parent-managed inventory,
+  // throw before writing any batches so no partial CSV is ever generated.
+  const allItems: any[] = [];
+  const invalidProducts: Array<{
+    sourceId: string;
+    title: string;
+    message: string;
+  }> = [];
+
+  for (let pageNo = 1; pageNo <= snapshot.total_pages; pageNo++) {
+    const items = await readSnapshotPage(snapshot.id, pageNo);
+
+    for (const item of items) {
+      if (wanted !== null && !wanted.has(itemId(item))) continue;
+
+      allItems.push(item);
+
+      // Only products carry inventory fields; validate them.
+      const normalized = normalizeProduct(item);
+      const validation = validateNormalizedProduct(normalized);
+      const missingQtyError = validation.issues.find(
+        (issue: ProductValidationIssue) =>
+          issue.code === "PARENT_MANAGED_INVENTORY_QUANTITY_MISSING" &&
+          issue.severity === "error",
+      );
+      if (missingQtyError) {
+        invalidProducts.push({
+          sourceId: normalized.sourceId,
+          title: normalized.title,
+          message: missingQtyError.message,
+        });
+      }
+    }
+  }
+
+  if (invalidProducts.length > 0) {
+    throw new ExportValidationError(
+      "PARENT_MANAGED_INVENTORY_QUANTITY_MISSING",
+      `Export blocked: ${invalidProducts.length} product(s) have missing or invalid parent-managed inventory quantities. Correct the stock quantity in WooCommerce and retry.`,
+      invalidProducts,
+    );
+  }
+
+  // ── Phase 2: Write validated items to batches -----------------------------
   let buffer: any[] = [];
   let batchSeq = 0;
   let totalItems = 0;
@@ -517,17 +596,11 @@ export async function seedJobBatchesFromSnapshot(input: {
     buffer = [];
   };
 
-  for (let pageNo = 1; pageNo <= snapshot.total_pages; pageNo++) {
-    const items = await readSnapshotPage(snapshot.id, pageNo);
+  for (const item of allItems) {
+    buffer.push(item);
+    totalItems += 1;
 
-    for (const item of items) {
-      if (wanted !== null && !wanted.has(itemId(item))) continue;
-
-      buffer.push(item);
-      totalItems += 1;
-
-      if (buffer.length === PIPELINE_BATCH_SIZE) await flush();
-    }
+    if (buffer.length === PIPELINE_BATCH_SIZE) await flush();
   }
 
   if (buffer.length > 0) await flush();

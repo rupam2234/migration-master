@@ -186,6 +186,23 @@ export function ExportSummary({
           {pipeline.phase === "error" && (
             <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
               {pipeline.error}
+              {pipeline.affectedProducts && pipeline.totalAffected && (
+                <div className="mt-2">
+                  <p className="text-xs font-medium text-red-700">
+                    {pipeline.totalAffected} product(s) need attention:
+                  </p>
+                  <ul className="mt-1 text-xs text-red-700 space-y-0.5">
+                    {pipeline.affectedProducts.map((p) => (
+                      <li key={p.sourceId}>
+                        {p.title} ({p.sourceId})
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-xs text-red-600">
+                    Correct the stock quantity in WooCommerce and retry.
+                  </p>
+                </div>
+              )}
               {onReportIssue && (
                 <button
                   type="button"

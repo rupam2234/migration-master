@@ -64,6 +64,8 @@ export function useCreditExport({
       totalBatches: 1, // Will be updated after job creation
       processed: 0,
       error: null,
+      affectedProducts: null,
+      totalAffected: null,
       jobId: null,
     });
 
@@ -161,9 +163,24 @@ export function useCreditExport({
         }
 
         if (anyError) {
-          throw new Error(
-            "We couldn’t complete your export. Please try again.",
-          );
+          // Collect structured validation info from any failed response
+          let affectedProducts: Array<{ sourceId: string; title: string; message: string }> | null = null;
+          let totalAffected: number | null = null;
+          let errorMessage = "We couldn’t complete your export. Please try again.";
+          for (const res of results) {
+            if (!res.ok && res.status !== 202) {
+              const state = await res.json().catch(() => null);
+              if (state?.affectedProducts) {
+                affectedProducts = state.affectedProducts;
+                totalAffected = state.totalAffected;
+              }
+              if (state?.message) errorMessage = state.message;
+            }
+          }
+          const error = new Error(errorMessage);
+          (error as any).affectedProducts = affectedProducts;
+          (error as any).totalAffected = totalAffected;
+          throw error;
         }
 
         setPipeline((prev) => ({
@@ -211,6 +228,8 @@ export function useCreditExport({
         ...prev,
         phase: "error",
         error: error?.message ?? "Export pipeline failed",
+        affectedProducts: error?.affectedProducts ?? null,
+        totalAffected: error?.totalAffected ?? null,
       }));
     } finally {
       setBusy(false);

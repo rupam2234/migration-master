@@ -183,6 +183,12 @@ const VARIATION_TIMEOUT_MS = 15_000;
 
 type WooCommerceItem = Record<string, unknown>;
 
+type VariationExpansionResult = {
+  item: WooCommerceItem;
+  failedVariationIds: number[];
+  complete: boolean;
+};
+
 function isRecord(value: unknown): value is WooCommerceItem {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -230,9 +236,12 @@ async function runWithConcurrency<T>(
 /**
  * WooCommerce product payloads only carry variation ids. Shopify import needs
  * the full variation objects (stock, SKU, weight, price, attributes), so fetch
- * each id once and replace the numeric list with the full objects. A product
- * whose variation fetch failed keeps its original ids so downstream validation
- * and export can flag the gap instead of importing 0 stock silently.
+ * each id once and replace the numeric list with the full objects.
+ *
+ * When a variation fetch fails, the product is annotated with
+ * `variation_fetch_errors` listing the failed variation IDs, and the original
+ * numeric ids are preserved so downstream validation and export can flag the
+ * gap instead of importing 0 stock silently.
  */
 export async function expandWooCommerceProductVariations(input: {
   items: unknown[];
@@ -290,17 +299,35 @@ export async function expandWooCommerceProductVariations(input: {
     byItem.set(task.item, list);
   });
 
+  const results: VariationExpansionResult[] = [];
   const replacements = new Map<WooCommerceItem, WooCommerceItem>();
+
   for (const { item, ids } of targets) {
     const list = byItem.get(item) ?? [];
-    if (
-      list.length !== ids.length ||
-      list.some((entry) => entry.variant === null)
-    ) {
-      continue;
+    const failedIds: number[] = [];
+    const variants: WooCommerceItem[] = [];
+
+    for (const entry of list) {
+      if (entry.variant === null) {
+        failedIds.push(entry.id);
+      } else {
+        variants.push(entry.variant as WooCommerceItem);
+      }
     }
-    const variants = list.map((entry) => entry.variant as WooCommerceItem);
-    replacements.set(item, { ...item, variations: variants, variants });
+
+    const complete = failedIds.length === 0;
+    results.push({ item, failedVariationIds: failedIds, complete });
+
+    if (complete) {
+      replacements.set(item, { ...item, variations: variants, variants });
+    } else {
+      replacements.set(item, {
+        ...item,
+        variation_fetch_errors: failedIds,
+        variations: item.variations ?? item.variants ?? [],
+        variants: item.variations ?? item.variants ?? [],
+      });
+    }
   }
 
   return input.items.map((item) =>

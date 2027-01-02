@@ -16,6 +16,7 @@ import {
 import {
   normalizeProduct,
   validateNormalizedProduct,
+  type MigrationFidelityStatus,
   type NormalizedProduct,
 } from "./migration-products";
 
@@ -138,15 +139,25 @@ export async function checkSelectedRecords(
   return checked;
 }
 
+export type ResourcePreflightRecord = {
+  sourceId: string;
+  title: string;
+  imageCount: number;
+  valid: boolean;
+  /** Validation issues (warnings and errors) for this product. */
+  issues?: Array<{
+    code: string;
+    message: string;
+    severity: "error" | "warning";
+  }>;
+  /** Behavioural migration fidelity status for this product. */
+  fidelityStatus?: MigrationFidelityStatus;
+};
+
 export type ResourcePreflight = {
   resource: ImportResourceKey;
   counts: { total: number; valid: number; invalid: number; warnings: number };
-  records: Array<{
-    sourceId: string;
-    title: string;
-    imageCount: number;
-    valid: boolean;
-  }>;
+  records: ResourcePreflightRecord[];
 };
 
 /** The summary the import panel renders for a resource. */
@@ -171,14 +182,23 @@ export async function runResourcePreflight(
   return {
     resource,
     counts,
-    // Only what the panel draws: a store with thousands of products would
-    // otherwise ship a multi-megabyte JSON body the browser never uses.
-    records: checked.map((entry) => ({
-      sourceId: entry.record.sourceId,
-      title: entry.record.title,
-      imageCount: entry.record.imageCount,
-      valid: entry.validation.valid,
-    })),
+    records: checked.map((entry) => {
+      const issues = entry.validation.issues.map((issue) => ({
+        code: issue.code,
+        message: issue.message,
+        severity: issue.severity,
+      }));
+      return {
+        sourceId: entry.record.sourceId,
+        title: entry.record.title,
+        imageCount: entry.record.imageCount,
+        valid: entry.validation.valid,
+        ...(issues.length > 0 ? { issues } : {}),
+        ...((entry.product?.fidelityStatus !== undefined
+          ? { fidelityStatus: entry.product.fidelityStatus }
+          : {})),
+      };
+    }),
   };
 }
 
