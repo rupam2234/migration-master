@@ -1,0 +1,14 @@
+{
+  "folders": [
+    {
+      "path": "."
+    },
+    {
+      "path": "migration-master-connector"
+    }
+  ],
+  "settings": {
+    "git.openRepositoryInParentFolder": "never",
+    "scm.moreRepositories": []
+  }
+}
