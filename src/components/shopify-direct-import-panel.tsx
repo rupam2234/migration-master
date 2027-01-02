@@ -225,6 +225,30 @@ export function ShopifyDirectImportPanel({
   // or a double click shares one request instead of re-crawling the catalog.
   const preflightInflight = useRef(new Map<string, Promise<void>>());
 
+  // Async import lifecycle state (Step 6).
+  // The idempotency key is stable for the same import operation so retries and
+  // page refreshes reuse the same intent instead of creating a duplicate.
+  const [clientKey, setClientKey] = useState<string | null>(null);
+  const [intentId, setIntentId] = useState<string | null>(null);
+  const [intentStatus, setIntentStatus] = useState<string | null>(null);
+  // Lifecycle phase drives the card UI: idle → ingesting → finalizing → importing → done/failed
+  const [phase, setPhase] = useState<
+    "idle" | "ingesting" | "finalizing" | "importing" | "done" | "failed"
+  >("idle");
+  const storageKey = `mm-import:${projectName}:${resource.key}:${selectedIds
+    .slice()
+    .sort()
+    .join(",")}`;
+  const intentPollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const intentPollGeneration = useRef(0);
+  // Tracks how many consecutive polls have seen FINALIZING. After roughly
+  // FINALIZER_LEASE_MS (5 minutes) of polling at 3-second intervals, the
+  // original finalizer's lease must have expired. Re-triggering finalization
+  // is then safe: the backend will either re-acquire the expired lease or
+  // return 409 if another finalizer is still active.
+  const finalizingPollCount = useRef(0);
+  const FINALIZING_STUCK_THRESHOLD = 100; // ~100 × 3s = ~5 minutes
+
   useEffect(() => {
     pollGeneration.current += 1;
     // Invalidate in-flight checks only when the resource actually changes. A
@@ -238,6 +262,24 @@ export function ShopifyDirectImportPanel({
       if (pollTimer.current) clearTimeout(pollTimer.current);
     };
   }, [preflightKey]);
+
+  /**
+   * Restores an in-flight import after refresh or tab switch so the merchant
+   * sees the current state instead of a reset card. The idempotency key and
+   * intent ID are stored in localStorage keyed by project + resource + selection.
+   */
+  useEffect(() => {
+    const savedKey = localStorage.getItem(`${storageKey}:key`);
+    if (savedKey && !clientKey) setClientKey(savedKey);
+
+    const savedIntentId = localStorage.getItem(`${storageKey}:intentId`);
+    if (savedIntentId && !intentId) {
+      setIntentId(savedIntentId);
+      intentPollGeneration.current += 1;
+      void pollIntentStatus(savedIntentId, intentPollGeneration.current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey, clientKey, intentId]);
 
   /**
    * Reads the checked catalog.
@@ -265,7 +307,8 @@ export function ShopifyDirectImportPanel({
     setPreflightBusy(true);
     const request = (async () => {
       try {
-        const itemIdsParam = selectedIds.length > 0 ? `?itemIds=${selectedIds.join(",")}` : "";
+        const itemIdsParam =
+          selectedIds.length > 0 ? `?itemIds=${selectedIds.join(",")}` : "";
         const response = await fetch(
           `/api/wordpress/migration/${resource.key}/preflight${itemIdsParam}`,
           {
@@ -294,7 +337,13 @@ export function ShopifyDirectImportPanel({
     })();
     preflightInflight.current.set(preflightKey, request);
     return request;
-  }, [preflightKey, projectName, resource.key, resource.labelPlural, selectedIds]);
+  }, [
+    preflightKey,
+    projectName,
+    resource.key,
+    resource.labelPlural,
+    selectedIds,
+  ]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -599,11 +648,16 @@ export function ShopifyDirectImportPanel({
           TICK_INTERVAL_MS,
         );
       } else {
-        // The batch settled, so the checked catalog was consumed by the import.
-        // Mark it stale: the button returns to "Check preflight" and the
-        // merchant re-validates before importing again, instead of offering an
-        // "Import" button on top of numbers that no longer describe Shopify.
+        // All connector jobs reached a terminal state. The import is genuinely
+        // done: retire the durable key so a new import of the same selection
+        // gets a fresh idempotency key, and mark the phase so the card shows
+        // completion instead of "still importing."
+        setPhase("done");
         setPreflightStale(true);
+        localStorage.removeItem(`${storageKey}:key`);
+        localStorage.removeItem(`${storageKey}:intentId`);
+        setClientKey(null);
+        setIntentId(null);
       }
     } catch {
       setTicking(false);
@@ -623,9 +677,263 @@ export function ShopifyDirectImportPanel({
     setCreditModalOpen(false);
   };
 
+  /**
+   * Polls the intent status endpoint to learn the orchestration state
+   * (INGESTING / FINALIZING / JOBS_CREATED / PARTIAL / FAILED) without
+   * advancing any work. Safe to call repeatedly.
+   */
+  const pollIntentStatus = async (id: string, generation: number) => {
+    try {
+      const response = await fetch(
+        `/api/wordpress/migration/${resource.key}/import/${id}/status`,
+        {
+          headers: { "x-projectName": projectName },
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        if (response.status === 404) {
+          setError("Import intent not found");
+          setPhase("failed");
+        }
+        return;
+      }
+      const body = await response.json();
+      if (generation !== intentPollGeneration.current) return;
+      setIntentStatus(body.status);
+      setIntentId(body.intentId);
+      localStorage.setItem(`${storageKey}:intentId`, body.intentId);
+
+      // Reset the stuck counter whenever we leave FINALIZING.
+      if (body.status !== "FINALIZING") {
+        finalizingPollCount.current = 0;
+      }
+
+      if (body.status === "INGESTING") {
+        await checkIngestionComplete(body.runId, generation);
+      } else if (body.status === "FINALIZING") {
+        setPhase("finalizing");
+        finalizingPollCount.current += 1;
+        if (finalizingPollCount.current >= FINALIZING_STUCK_THRESHOLD) {
+          // Lease should have expired by now. Re-trigger finalization: the
+          // backend will re-acquire the expired lease or return 409 if another
+          // finalizer is still active. Either outcome is safe.
+          void triggerFinalization(generation);
+          return;
+        }
+        setTimeout(() => void pollIntentStatus(id, generation), 3000);
+      } else if (body.status === "PARTIAL") {
+        // PARTIAL means some connector jobs succeeded and others failed.
+        // Existing connector jobs may still be running — we must resume them
+        // on refresh instead of treating PARTIAL as immediately terminal.
+        setPhase("importing");
+        if (Array.isArray(body.batches)) {
+          const jobStubs: Job[] = body.batches
+            .filter(
+              (b: { connectorJobId: string | null }) =>
+                b.connectorJobId != null,
+            )
+            .map(
+              (b: { connectorJobId: string | null; itemCount?: number }) =>
+                ({
+                  id: b.connectorJobId,
+                  status: "QUEUED",
+                  processed: 0,
+                  totalItems: b.itemCount ?? 0,
+                  succeeded: 0,
+                  failed: 0,
+                  error: null,
+                }) as Job,
+            );
+          setJobs(jobStubs);
+          const running = jobStubs.some((job) =>
+            RUNNING_STATES.includes(job.status),
+          );
+          if (running) {
+            void driveJobs(jobStubs);
+          } else {
+            // All jobs terminal but PARTIAL: some succeeded, some failed.
+            setPhase("failed");
+            setError(
+              body.error ??
+                "Import completed with some failures — check individual jobs below",
+            );
+            localStorage.removeItem(`${storageKey}:key`);
+            localStorage.removeItem(`${storageKey}:intentId`);
+            setClientKey(null);
+            setIntentId(null);
+          }
+        } else {
+          // PARTIAL without batch data (legacy intent): mark failed, retire key.
+          setPhase("failed");
+          setError(body.error ?? "Import completed with some failures");
+          localStorage.removeItem(`${storageKey}:key`);
+          localStorage.removeItem(`${storageKey}:intentId`);
+          setClientKey(null);
+          setIntentId(null);
+        }
+      } else if (body.status === "FAILED") {
+        setPhase("failed");
+        setError(body.error ?? "Import failed");
+        // Terminal state: retire the key so a new import gets a fresh idempotency key.
+        localStorage.removeItem(`${storageKey}:key`);
+        localStorage.removeItem(`${storageKey}:intentId`);
+        setClientKey(null);
+        setIntentId(null);
+      } else if (body.status === "JOBS_CREATED") {
+        setPhase("importing");
+        // Do NOT retire the key here: connector jobs were created but have not
+        // finished importing into Shopify. The key must stay durable so a
+        // refresh can resume ticking these exact jobs instead of starting a
+        // new intent with duplicate connector jobs.
+        if (Array.isArray(body.batches)) {
+          const jobStubs: Job[] = body.batches
+            .filter(
+              (b: { connectorJobId: string | null }) =>
+                b.connectorJobId != null,
+            )
+            .map(
+              (b: { connectorJobId: string | null; itemCount?: number }) =>
+                ({
+                  id: b.connectorJobId,
+                  status: "QUEUED",
+                  processed: 0,
+                  totalItems: b.itemCount ?? 0,
+                  succeeded: 0,
+                  failed: 0,
+                  error: null,
+                }) as Job,
+            );
+          setJobs(jobStubs);
+          if (jobStubs.length > 0) {
+            void driveJobs(jobStubs);
+          } else {
+            setPhase("done");
+            setPreflightStale(true);
+          }
+        } else {
+          void pollIntentStatus(id, generation);
+        }
+      }
+    } catch {
+      if (generation === intentPollGeneration.current) {
+        intentPollTimer.current = setTimeout(
+          () => void pollIntentStatus(id, generation),
+          3000,
+        );
+      }
+    }
+  };
+
+  const checkIngestionComplete = async (runId: string, generation: number) => {
+    if (!runId) return;
+    try {
+      const response = await fetch(
+        `/api/wordpress/migration/ingestion/runs?runId=${encodeURIComponent(
+          runId,
+        )}&projectName=${encodeURIComponent(
+          projectName,
+        )}&direction=wp_to_shopify&resource=${encodeURIComponent(resource.key)}`,
+        {
+          headers: { "x-projectName": projectName },
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) return;
+      const body = await response.json();
+      if (generation !== intentPollGeneration.current) return;
+      if (body.status === "COMPLETED") {
+        setPhase("finalizing");
+        await triggerFinalization(generation);
+      } else if (body.status !== "FAILED" && body.status !== "CANCELLED") {
+        if (generation === intentPollGeneration.current) {
+          intentPollTimer.current = setTimeout(
+            () => void pollIntentStatus("", generation),
+            3000,
+          );
+        }
+      } else {
+        setPhase("failed");
+        setError(`Ingestion run ended with status: ${body.status}`);
+      }
+    } catch {
+      if (generation === intentPollGeneration.current) {
+        intentPollTimer.current = setTimeout(
+          () => void checkIngestionComplete(runId, generation),
+          3000,
+        );
+      }
+    }
+  };
+
+  const triggerFinalization = async (generation: number) => {
+    if (!intentId) return;
+    try {
+      const response = await fetch(
+        `/api/wordpress/migration/${resource.key}/import/${intentId}/finalize`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-projectName": projectName,
+          },
+          body: JSON.stringify({ confirmed: true }),
+        },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        if (response.status === 409) {
+          void pollIntentStatus(intentId, generation);
+          return;
+        }
+        throw new Error(
+          body?.message ?? `Finalize failed with HTTP ${response.status}`,
+        );
+      }
+      const body = await response.json();
+      if (generation !== intentPollGeneration.current) return;
+      setPhase(body.status === "JOBS_CREATED" ? "importing" : "failed");
+      // Do NOT retire the key here: JOBS_CREATED means connector jobs were
+      // created but not yet finished. Keep the key durable so a refresh can
+      // resume ticking these exact jobs instead of starting a new intent with
+      // duplicate connector jobs.
+      if (body.status === "JOBS_CREATED" && Array.isArray(body.batches)) {
+        const jobStubs: Job[] = body.batches
+          .filter(
+            (b: { connectorJobId: string | null; itemCount?: number }) =>
+              b.connectorJobId != null,
+          )
+          .map(
+            (b: { connectorJobId: string | null; itemCount?: number }) =>
+              ({
+                id: b.connectorJobId,
+                status: "QUEUED",
+                processed: 0,
+                totalItems: b.itemCount ?? 0,
+                succeeded: 0,
+                failed: 0,
+                error: null,
+              }) as Job,
+          );
+        setJobs(jobStubs);
+        if (jobStubs.length > 0) {
+          void driveJobs(jobStubs);
+        } else {
+          setPhase("done");
+          setPreflightStale(true);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Finalization failed");
+      setPhase("failed");
+    }
+  };
+
   const startImport = async () => {
     if (pollTimer.current) clearTimeout(pollTimer.current);
+    if (intentPollTimer.current) clearTimeout(intentPollTimer.current);
     pollGeneration.current += 1;
+    intentPollGeneration.current += 1;
     setError(null);
     setJobs([]);
     setPreflightStale(false);
@@ -633,6 +941,17 @@ export function ShopifyDirectImportPanel({
     // reacts instantly instead of waiting for the batch request to return.
     setSubmitting(true);
     try {
+      // Reuse the persisted idempotency key so retries and refreshes hit the
+      // same intent instead of creating a duplicate. A genuinely new import
+      // action (different selection) produces a new storage key and therefore
+      // a new key.
+      let key = clientKey;
+      if (!key) {
+        key = crypto.randomUUID();
+        setClientKey(key);
+        localStorage.setItem(`${storageKey}:key`, key);
+      }
+
       const response = await fetch(
         `/api/wordpress/migration/${resource.key}/import`,
         {
@@ -640,6 +959,7 @@ export function ShopifyDirectImportPanel({
           headers: {
             "Content-Type": "application/json",
             "x-projectName": projectName,
+            "Idempotency-Key": key,
           },
           body: JSON.stringify({
             itemIds: selectedIds,
@@ -659,18 +979,17 @@ export function ShopifyDirectImportPanel({
         });
       }
       if (!response.ok) throw new Error(body.message);
-      const created = (body.jobs ?? []) as Job[];
-      setJobs(created);
+      // 202 async intent response: { intentId, runId, status, recovered }
+      setIntentId(body.intentId);
+      setPhase("ingesting");
+      localStorage.setItem(`${storageKey}:intentId`, body.intentId);
+      localStorage.setItem(`${storageKey}:key`, key);
+
       if (Array.isArray(body.warnings) && body.warnings.length)
         setError(String(body.warnings[0]));
-      if (created.some((job) => RUNNING_STATES.includes(job.status))) {
-        void driveJobs(created);
-      } else {
-        // Every product settled inside the submit request, so the checked
-        // catalog was consumed by the import: mark it stale and let the button
-        // fall back to "Check preflight" for the next run.
-        setPreflightStale(true);
-      }
+
+      // Start the async lifecycle poller: ingestion → finalization → jobs.
+      void pollIntentStatus(body.intentId, intentPollGeneration.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");
     } finally {
@@ -678,7 +997,6 @@ export function ShopifyDirectImportPanel({
     }
   };
 
-  const running = jobs.some((job) => RUNNING_STATES.includes(job.status));
   const total = jobs.reduce((sum, job) => sum + job.totalItems, 0);
   const processed = jobs.reduce((sum, job) => sum + job.processed, 0);
   const succeeded = jobs.reduce((sum, job) => sum + job.succeeded, 0);
@@ -687,6 +1005,7 @@ export function ShopifyDirectImportPanel({
   const verifying = jobs.reduce((sum, job) => sum + (job.verifying ?? 0), 0);
   const failed = jobs.reduce((sum, job) => sum + job.failed, 0);
   const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
+  const running = jobs.some((job) => RUNNING_STATES.includes(job.status));
   const batchStarted = submitting || jobs.length > 0;
   const finished = !submitting && !running && jobs.length > 0;
 
@@ -844,6 +1163,26 @@ export function ShopifyDirectImportPanel({
       </h2>
       <p className="text-xs text-muted-foreground">{resource.blurb}</p>
       {error && <p className="mt-1.5 text-[11px] text-red-600">{error}</p>}
+      {phase === "ingesting" && intentStatus && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          {intentStatus === "COMPLETED"
+            ? "Ingestion complete — creating jobs…"
+            : "Ingesting from WordPress…"}
+        </p>
+      )}
+      {phase === "finalizing" && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          Creating connector jobs…
+        </p>
+      )}
+      {phase === "importing" && (
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          Writing to Shopify…
+        </p>
+      )}
+      {phase === "done" && (
+        <p className="mt-1.5 text-[11px] text-emerald-600">Import complete</p>
+      )}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {resource.requiresBlog && (
@@ -1035,7 +1374,9 @@ export function ShopifyDirectImportPanel({
               .flatMap((r) =>
                 r.issues!.map((issue) => (
                   <li key={`${r.sourceId}-${issue.code}`}>
-                    <strong>{r.title} ({r.sourceId}):</strong>{" "}
+                    <strong>
+                      {r.title} ({r.sourceId}):
+                    </strong>{" "}
                     {issue.message}
                   </li>
                 )),
@@ -1151,7 +1492,6 @@ export function ShopifyDirectImportPanel({
         onPaymentCancelled={handleCreditPurchaseCancelled}
         onPaymentSuccess={handleCreditPurchaseSuccess}
       />
-
     </section>
   );
 }
