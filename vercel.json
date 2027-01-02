@@ -4,5 +4,11 @@
     "deploymentEnabled": {
       "main": false
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/recover-imports",
+      "schedule": "0 * * * *"
+    }
+  ]
 }
