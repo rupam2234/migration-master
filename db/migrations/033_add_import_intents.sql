@@ -6,7 +6,7 @@
 -- decoupled ingestion-to-Job creation for WooCommerce -> Shopify import.
 --
 -- Additive and idempotent — safe to re-run. No existing tables or data are
--- modified. No raw credentials are stored; only connection UUIDs.
+-- modified. No raw credentials are stored — only connection UUIDs.
 
 CREATE TABLE IF NOT EXISTS import_intents (
     id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -20,8 +20,7 @@ CREATE TABLE IF NOT EXISTS import_intents (
     inventory_location_id  TEXT,
     client_idempotency_key TEXT NOT NULL,
     request_hash           TEXT NOT NULL,
-    status                 TEXT NOT NULL DEFAULT 'PENDING'
-        CHECK (status IN ('PENDING','INGESTING','FINALIZING','JOBS_CREATED','PARTIAL','FAILED')),
+    status                 TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','INGESTING','FINALIZING','JOBS_CREATED','PARTIAL','FAILED')),
     error                  TEXT,
     finalizer_token        TEXT,
     finalizer_expires_at   TIMESTAMPTZ,
